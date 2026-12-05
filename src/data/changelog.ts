@@ -7,6 +7,15 @@ export interface RevisionNote {
 
 export const REVISION_HISTORY: RevisionNote[] = [
   {
+    version: '2.10',
+    date: 'Aralık 2026',
+    title: 'Limitler Sekmesine Dönem Seçici Eklendi',
+    highlights: [
+      'Hesaplar -> Limitler & Bütçeler ekranına Durum sekmesindekiyle aynı tasarıma sahip dönem seçici (Ay, Yıl, Tüm Dönemler) eklendi.',
+      'Seçilen döneme göre her limit kartının harcama tutarı, kullanım yüzdesi ve kalan/aşılan bütçe bilgisi dinamik olarak hesaplanacak şekilde güncellendi.'
+    ],
+  },
+  {
     version: '2.09',
     date: 'Kasım 2026',
     title: 'Revizyon Notları Penceresi Hizalama Düzeltmesi',

@@ -21,7 +21,9 @@ import {
   History,
   ChevronDown,
   ChevronRight,
+  Clock,
 } from 'lucide-react';
+import { PeriodPickerModal } from './PeriodPickerModal';
 
 export const LimitsView: React.FC = () => {
   const { expenses, limits, categories, addLimit, updateLimit, deleteLimit, resetLimitPeriodNow } = useExpenses();
@@ -40,6 +42,113 @@ export const LimitsView: React.FC = () => {
   // History modal states
   const [selectedHistoryLimit, setSelectedHistoryLimit] = useState<ExpenseLimit | null>(null);
   const [expandedPeriodKey, setExpandedPeriodKey] = useState<string | null>(null);
+
+  // Period filter state (like Durum / SavingsView)
+  const currentMonthKey = new Date().toISOString().substring(0, 7);
+  const [selectedMonthFilter, setSelectedMonthFilter] = useState<string>(currentMonthKey);
+  const [isPeriodModalOpen, setIsPeriodModalOpen] = useState<boolean>(false);
+
+  const availableMonths = Array.from(
+    new Set(
+      expenses
+        .filter(e => e.limitId && !e.isTheoretical && e.paymentType !== 'teorik' && !e.isOpportunity && e.paymentType !== 'firsat')
+        .map(e => e.date.substring(0, 7))
+    )
+  );
+  if (!availableMonths.includes(currentMonthKey)) {
+    availableMonths.push(currentMonthKey);
+  }
+  availableMonths.sort((a, b) => b.localeCompare(a));
+
+  const formatMonthName = (ym: string) => {
+    if (ym === 'all') return 'Tüm Dönemler';
+    if (ym.length === 4) return `${ym} Yılı`;
+    const [year, m] = ym.split('-');
+    const monthNames = [
+      'Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran',
+      'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'
+    ];
+    return `${monthNames[parseInt(m, 10) - 1] || m} ${year}`;
+  };
+
+  const getLimitPeriodStats = (limit: ExpenseLimit) => {
+    const todayStr = new Date().toISOString().split('T')[0];
+    const isCurrentMonth = selectedMonthFilter === currentMonthKey;
+
+    if (isCurrentMonth) {
+      const periodInfo = getCurrentLimitPeriod(limit, todayStr);
+      const curStart = limit.currentPeriodStart || periodInfo.currentPeriodStart;
+      const curEnd = periodInfo.currentPeriodEnd;
+      const nextReset = limit.nextResetDate || periodInfo.nextResetDate;
+      return {
+        spentAmount: limit.spentAmount,
+        periodLabel: formatPeriodRange(curStart, curEnd),
+        nextReset,
+        isCurrentMonth: true,
+      };
+    }
+
+    const limitExpenses = expenses.filter(e => {
+      if (e.limitId !== limit.id) return false;
+      if (e.isTheoretical || e.paymentType === 'teorik' || e.isOpportunity || e.paymentType === 'firsat') return false;
+      return true;
+    });
+
+    if (selectedMonthFilter === 'all') {
+      const spentAmount = limitExpenses.reduce((sum, e) => sum + e.amount, 0);
+      return {
+        spentAmount,
+        periodLabel: 'Tüm Dönemler',
+        nextReset: undefined,
+        isCurrentMonth: false,
+      };
+    }
+
+    if (selectedMonthFilter.length === 4) {
+      const spentAmount = limitExpenses
+        .filter(e => e.date.startsWith(selectedMonthFilter))
+        .reduce((sum, e) => sum + e.amount, 0);
+      return {
+        spentAmount,
+        periodLabel: `${selectedMonthFilter} Yılı`,
+        nextReset: undefined,
+        isCurrentMonth: false,
+      };
+    }
+
+    // Specific YYYY-MM month
+    if (limit.resetFrequency === 'aylik' || !limit.resetFrequency) {
+      const resetDay = Math.min(Math.max(limit.resetDay || 1, 1), 28);
+      const refDate = `${selectedMonthFilter}-${String(resetDay).padStart(2, '0')}`;
+      const periodInfo = getCurrentLimitPeriod(limit, refDate);
+      const pStart = periodInfo.currentPeriodStart;
+      const pEnd = periodInfo.currentPeriodEnd;
+      const spentAmount = limitExpenses
+        .filter(e => {
+          if (pStart && pEnd) return e.date >= pStart && e.date <= pEnd;
+          return e.date.startsWith(selectedMonthFilter);
+        })
+        .reduce((sum, e) => sum + e.amount, 0);
+      return {
+        spentAmount,
+        periodLabel: formatPeriodRange(pStart, pEnd),
+        nextReset: undefined,
+        isCurrentMonth: false,
+      };
+    }
+
+    const spentAmount = limitExpenses
+      .filter(e => e.date.startsWith(selectedMonthFilter))
+      .reduce((sum, e) => sum + e.amount, 0);
+    return {
+      spentAmount,
+      periodLabel: formatMonthName(selectedMonthFilter),
+      nextReset: undefined,
+      isCurrentMonth: false,
+    };
+  };
+
+  const totalPeriodSpentAllLimits = limits.reduce((sum, l) => sum + getLimitPeriodStats(l).spentAmount, 0);
 
   const handleOpenAddModal = () => {
     setEditingLimit(null);
@@ -120,6 +229,39 @@ export const LimitsView: React.FC = () => {
   return (
     <div className="space-y-6">
       
+      {/* Period Selector Bar (like Durum sekmesi) */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div className="flex items-center gap-2 self-start flex-wrap">
+          <button
+            type="button"
+            onClick={() => setIsPeriodModalOpen(true)}
+            className="flex items-center space-x-1.5 bg-slate-800/90 hover:bg-slate-700/80 border border-slate-700/80 px-2.5 py-1.5 rounded-xl transition-colors"
+            title="Dönem Seçimi Yap"
+          >
+            <Clock className="w-3.5 h-3.5 text-purple-400 shrink-0" />
+            <span className="text-[11px] text-slate-400 font-medium">Dönem:</span>
+            <span className="text-xs font-semibold text-purple-300">
+              {formatMonthName(selectedMonthFilter)}
+            </span>
+          </button>
+
+          {selectedMonthFilter !== currentMonthKey && (
+            <button
+              type="button"
+              onClick={() => setSelectedMonthFilter(currentMonthKey)}
+              className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-purple-500/15 hover:bg-purple-500/25 text-purple-300 border border-purple-500/30 transition-colors"
+            >
+              Bu Ay'a Dön
+            </button>
+          )}
+        </div>
+
+        <div className="text-right">
+          <span className="text-xs text-slate-400">Dönem Limit Harcaması: </span>
+          <span className="text-xs font-extrabold text-purple-300">{formatCurrency(totalPeriodSpentAllLimits)}</span>
+        </div>
+      </div>
+
       {/* Top Banner */}
       <div className="glass-panel p-6 rounded-2xl flex flex-col sm:flex-row items-center justify-between gap-4 border border-slate-800">
         <div className="flex items-center space-x-3">
@@ -156,15 +298,14 @@ export const LimitsView: React.FC = () => {
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
           {limits.map(limit => {
             const todayStr = new Date().toISOString().split('T')[0];
-            const periodInfo = getCurrentLimitPeriod(limit, todayStr);
-            const curStart = limit.currentPeriodStart || periodInfo.currentPeriodStart;
-            const curEnd = periodInfo.currentPeriodEnd;
-            const nextReset = limit.nextResetDate || periodInfo.nextResetDate;
+            const periodStats = getLimitPeriodStats(limit);
+            const displaySpent = periodStats.spentAmount;
+            const nextReset = periodStats.nextReset;
             const resetDaysInfo = getDaysUntilNextReset(nextReset, todayStr);
 
-            const remaining = limit.targetAmount - limit.spentAmount;
-            const percentage = Math.min(100, Math.round((limit.spentAmount / limit.targetAmount) * 100));
-            const isOverLimit = limit.spentAmount > limit.targetAmount;
+            const remaining = limit.targetAmount - displaySpent;
+            const percentage = limit.targetAmount > 0 ? Math.min(100, Math.round((displaySpent / limit.targetAmount) * 100)) : 0;
+            const isOverLimit = displaySpent > limit.targetAmount;
 
             const allHistory = computeLimitHistory(limit, expenses);
             const historyCount = allHistory.length;
@@ -224,26 +365,24 @@ export const LimitsView: React.FC = () => {
                         : `Aylık (Her ayın ${limit.resetDay || 1}'i)`}
                     </span>
 
-                    {limit.resetFrequency !== 'yok' && nextReset && (
+                    {limit.resetFrequency !== 'yok' && periodStats.isCurrentMonth && nextReset && (
                       <span className="text-[10px] px-1.5 py-0.5 rounded bg-purple-500/15 text-purple-300 border border-purple-500/30 font-medium">
                         {resetDaysInfo.text}
                       </span>
                     )}
                   </div>
 
-                  {limit.resetFrequency !== 'yok' && curStart && (
-                    <div className="flex items-center justify-between text-[10px] text-slate-400 pt-1 border-t border-slate-700/40">
-                      <span>Mevcut Dönem:</span>
-                      <span className="text-slate-300 font-medium">{formatPeriodRange(curStart, curEnd)}</span>
-                    </div>
-                  )}
+                  <div className="flex items-center justify-between text-[10px] text-slate-400 pt-1 border-t border-slate-700/40">
+                    <span>{periodStats.isCurrentMonth ? 'Mevcut Dönem:' : 'Seçili Dönem:'}</span>
+                    <span className="text-slate-300 font-medium">{periodStats.periodLabel}</span>
+                  </div>
                 </div>
 
                 {/* 3. Amounts Breakdown */}
                 <div className="grid grid-cols-2 gap-2 pt-1 border-t border-slate-800/80">
                   <div>
                     <span className="text-[11px] text-slate-400">Dönem Harcaması:</span>
-                    <p className="text-sm font-bold text-rose-400">{formatCurrency(limit.spentAmount)}</p>
+                    <p className="text-sm font-bold text-rose-400">{formatCurrency(displaySpent)}</p>
                   </div>
                   <div className="text-right">
                     <span className="text-[11px] text-slate-400">Hedef Bütçe:</span>
@@ -705,6 +844,16 @@ export const LimitsView: React.FC = () => {
           </div>
         );
       })()}
+
+      {/* Period Picker Modal */}
+      <PeriodPickerModal
+        isOpen={isPeriodModalOpen}
+        onClose={() => setIsPeriodModalOpen(false)}
+        value={selectedMonthFilter}
+        onChange={setSelectedMonthFilter}
+        themeColor="purple"
+        availableMonths={availableMonths}
+      />
 
     </div>
   );
