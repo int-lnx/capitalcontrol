@@ -1,27 +1,18 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { X, Tag as TagIcon, Check, Calendar, CreditCard, ShieldAlert, Sparkles, Edit3, Repeat, Clock, TrendingUp, Trash2, Plus, Scissors, Layers, Coins, Target } from 'lucide-react';
+import { X, Tag as TagIcon, Check, Calendar, CreditCard, ShieldAlert, Sparkles, Edit3, Repeat, Clock, TrendingUp, Trash2, Plus, Scissors, Layers, Target, SlidersHorizontal } from 'lucide-react';
 import { useExpenses } from '../context/ExpenseContext';
 import type { PaymentType, RecurrenceFrequency, NecessityLevel, Expense } from '../types';
 import { getTodayString, formatCurrency, evaluateFormula, isFormulaExpression } from '../utils/formatters';
 import { withParentTags } from '../utils/tagHierarchy';
 import { TagChips } from './TagChips';
+import { SplitItemModal, type SplitItemData } from './SplitItemModal';
 
 interface ExpenseFormModalProps {
   isOpen: boolean;
   onClose: () => void;
 }
 
-export interface SplitItem {
-  id: string;
-  name: string;
-  amount: number;
-  categoryId: string;
-  subcategoryId: string;
-  necessity: NecessityLevel;
-  limitId: string;
-  tags: string[];
-  title?: string;
-}
+export type SplitItem = SplitItemData;
 
 const NECESSITY_OPTIONS: { id: NecessityLevel; label: string; desc: string; color: string }[] = [
   { id: 'Fizyolojik', label: 'Fizyolojik', desc: 'Mutfak, gıda, su, sağlık', color: 'from-emerald-500/20 to-teal-500/20 text-emerald-400 border-emerald-500/40' },
@@ -85,17 +76,12 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
 
   // --- AYRIM / BÖLME (SPLIT) STATES ---
   const [isSplitMode, setIsSplitMode] = useState<boolean>(false);
-  const [isSplitBarOpen, setIsSplitBarOpen] = useState<boolean>(false);
-  const [splitInputAmount, setSplitInputAmount] = useState<string>('');
-  const [splitInputTitle, setSplitInputTitle] = useState<string>('');
-  const [splits, setSplits] = useState<SplitItem[]>([]);
-  const [activeSplitIndex, setActiveSplitIndex] = useState<number>(0);
-  const [activeSplitAmountInput, setActiveSplitAmountInput] = useState<string>('');
+  const [splits, setSplits] = useState<SplitItemData[]>([]);
+  const [editingSplitId, setEditingSplitId] = useState<string | null>(null);
+  const [newlyCreatedSplitId, setNewlyCreatedSplitId] = useState<string | null>(null);
 
-  // Input refs for mobile operator bar
+  // Input ref for mobile operator bar
   const amountInputRef = useRef<HTMLInputElement>(null);
-  const splitInputRef = useRef<HTMLInputElement>(null);
-  const activeSplitInputRef = useRef<HTMLInputElement>(null);
 
   const insertOperator = (
     inputRef: React.RefObject<HTMLInputElement | null>,
@@ -138,17 +124,22 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
           // Original total is either stored or sum of amounts
           const origTotal = editingExpense.splitOriginalTotal || sortedBatch.reduce((sum, item) => sum + (item.totalAmount || item.amount), 0);
           
-          const reconstructedSplits: SplitItem[] = sortedBatch.map((item, idx) => ({
-            id: `split-${idx + 1}`,
-            name: item.title || `${idx + 1}. Ayrım`,
-            amount: item.totalAmount || item.amount,
-            categoryId: item.categoryId || '',
-            subcategoryId: item.subcategoryId || '',
-            necessity: item.necessity || 'Tanımsız',
-            limitId: item.limitId || '',
-            tags: [...(item.tags || [])],
-            title: item.title || `${idx + 1}. Ayrım`,
-          }));
+          const reconstructedSplits: SplitItemData[] = sortedBatch.map((item, idx) => {
+            const amt = item.totalAmount || item.amount;
+            const isLast = idx === sortedBatch.length - 1;
+            return {
+              id: `split-${idx + 1}-${item.id}`,
+              name: item.title || (isLast ? 'Kalan' : `${idx + 1}. Ayrım`),
+              amount: amt,
+              amountInput: String(amt),
+              categoryId: item.categoryId || '',
+              subcategoryId: item.subcategoryId || '',
+              necessity: item.necessity || 'Tanımsız',
+              limitId: item.limitId || '',
+              tags: [...(item.tags || [])],
+              title: item.title || (isLast ? 'Kalan' : `${idx + 1}. Ayrım`),
+            };
+          });
 
           const targetIndex = sortedBatch.findIndex(e => e.id === editingExpense.id);
           const activeIdx = targetIndex >= 0 ? targetIndex : 0;
@@ -173,11 +164,8 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
 
           setSplits(reconstructedSplits);
           setIsSplitMode(true);
-          setIsSplitBarOpen(false);
-          setSplitInputAmount('');
-          setSplitInputTitle('');
-          setActiveSplitIndex(activeIdx);
-          setActiveSplitAmountInput(String(currentItem.totalAmount || currentItem.amount));
+          setEditingSplitId(null);
+          setNewlyCreatedSplitId(null);
           return;
         }
       }
@@ -221,9 +209,9 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
       setStartInstallmentNumberInput(String(editingExpense.installmentNumber || 1));
       setStartRecurrenceNumberInput(String(editingExpense.installmentNumber || 1));
       setIsSplitMode(false);
-      setIsSplitBarOpen(false);
       setSplits([]);
-      setActiveSplitIndex(0);
+      setEditingSplitId(null);
+      setNewlyCreatedSplitId(null);
     } else {
       setAmount('');
       setDate(getTodayString());
@@ -248,12 +236,9 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
       setLimitId('');
       setTags([]);
       setIsSplitMode(false);
-      setIsSplitBarOpen(false);
-      setSplitInputAmount('');
-      setSplitInputTitle('');
       setSplits([]);
-      setActiveSplitIndex(0);
-      setActiveSplitAmountInput('');
+      setEditingSplitId(null);
+      setNewlyCreatedSplitId(null);
     }
   }, [editingExpense, isOpen, expenses]);
 
@@ -263,9 +248,6 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
       // Bağlı etiket: Eğer girilen etiket bir üst etikete bağlıysa, üst etiketi de otomatik dahil et
       const nextTags = withParentTags([...tags, formatted], tagParents);
       setTags(nextTags);
-      if (isSplitMode) {
-        updateActiveSplit({ tags: nextTags });
-      }
     }
     setTagInput('');
   };
@@ -273,18 +255,12 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
   const handleRemoveTag = (tagToRemove: string) => {
     const nextTags = tags.filter(t => t !== tagToRemove);
     setTags(nextTags);
-    if (isSplitMode) {
-      updateActiveSplit({ tags: nextTags });
-    }
   };
 
   const handleRemoveTagGroup = (parent: string, children: string[]) => {
     const toRemove = new Set([parent, ...children]);
     const nextTags = tags.filter(t => !toRemove.has(t));
     setTags(nextTags);
-    if (isSplitMode) {
-      updateActiveSplit({ tags: nextTags });
-    }
   };
 
   // 1. Son girilen etiketler (tarih/oluşturulma sırasına göre en son kullanılan benzersiz 15 etiket)
@@ -413,12 +389,12 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
     if (isSplitMode && splits.length > 0) {
       if (isNaN(newTotal) || newTotal <= 0) return;
 
-      // Sum of fixed splits (all except the last one / remaining split)
+      // Sum of fixed splits (all except the last one / Kalan)
       const fixedSplitsSum = splits
         .slice(0, -1)
         .reduce((sum, item) => sum + item.amount, 0);
 
-      // If new total is less than the sum of other splits, show warning / validation error
+      // If new total is less than the sum of other splits, Kalan becomes 0 and warning is shown
       if (newTotal <= fixedSplitsSum) {
         setSplits(prev => {
           const next = [...prev];
@@ -426,16 +402,14 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
           next[lastIdx] = {
             ...next[lastIdx],
             amount: 0,
+            amountInput: '0',
           };
           return next;
         });
-        if (activeSplitIndex === splits.length - 1) {
-          setActiveSplitAmountInput('0');
-        }
         return;
       }
 
-      // Automatically recalculate remaining split amount
+      // Automatically recalculate Kalan (last row) amount
       const newRemaining = Math.round((newTotal - fixedSplitsSum) * 100) / 100;
       setSplits(prev => {
         const next = [...prev];
@@ -443,12 +417,10 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
         next[lastIdx] = {
           ...next[lastIdx],
           amount: newRemaining,
+          amountInput: String(newRemaining),
         };
         return next;
       });
-      if (activeSplitIndex === splits.length - 1) {
-        setActiveSplitAmountInput(String(newRemaining));
-      }
     }
   };
 
@@ -461,274 +433,233 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
     }
   };
 
-  // Split management functions
-  const handleOpenSplitBar = () => {
+  // Start split mode immediately with 2 rows: 1. Ayrım (empty amount) + Kalan (full amount)
+  const handleStartSplitMode = () => {
     resolveAmountFormula();
     if (isNaN(rawNumber) || rawNumber <= 0) {
       alert('Lütfen önce bölmek istediğiniz toplam harcama tutarını giriniz.');
       return;
     }
-    setSplitInputAmount('');
-    setSplitInputTitle('');
-    setIsSplitBarOpen(true);
+
+    const now = Date.now();
+    const firstRowId = `split-1-${now}`;
+    const kalanRowId = `split-kalan-${now}`;
+
+    const firstRow: SplitItemData = {
+      id: firstRowId,
+      name: '1. Ayrım',
+      title: '',
+      amount: 0,
+      amountInput: '',
+      categoryId,
+      subcategoryId,
+      necessity,
+      limitId,
+      tags: [...tags],
+    };
+
+    const kalanRow: SplitItemData = {
+      id: kalanRowId,
+      name: title.trim() || 'Kalan',
+      title: title.trim() || 'Kalan',
+      amount: rawNumber,
+      amountInput: String(rawNumber),
+      categoryId,
+      subcategoryId,
+      necessity,
+      limitId,
+      tags: [...tags],
+    };
+
+    setSplits([firstRow, kalanRow]);
+    setIsSplitMode(true);
+    setEditingSplitId(null);
+    setNewlyCreatedSplitId(firstRowId);
   };
 
-  const handleConfirmSplit = () => {
-    const splitVal = evaluateFormula(splitInputAmount);
-    if (isNaN(splitVal) || splitVal <= 0) {
-      alert('Lütfen bölünecek geçerli bir tutar giriniz.');
+  // Split any row (either Kalan or a non-Kalan row)
+  const handleSplitRow = (rowIndex: number) => {
+    const sourceRow = splits[rowIndex];
+    if (!sourceRow) return;
+
+    if (sourceRow.amount <= 0) {
+      alert('Bu satırı bölmek için önce geçerli bir tutar giriniz.');
       return;
     }
 
-    const customTitle = splitInputTitle.trim();
+    const isKalanRow = rowIndex === splits.length - 1;
+    const newId = `split-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
-    // SCENARIO 1: İlk kez ayırma işlemi (tek harcamadan 2 ayrıma)
-    if (!isSplitMode || splits.length === 0) {
-      if (splitVal >= rawNumber) {
-        alert(`Ayrılacak miktar toplam tutardan (${formatCurrency(rawNumber)}) küçük olmalıdır.`);
-        return;
-      }
+    const newRow: SplitItemData = {
+      id: newId,
+      name: isKalanRow ? `${splits.length}. Ayrım` : `${sourceRow.title || `${rowIndex + 1}. Ayrım`} (Alt)`,
+      title: '',
+      amount: 0,
+      amountInput: '',
+      categoryId: sourceRow.categoryId,
+      subcategoryId: sourceRow.subcategoryId,
+      necessity: sourceRow.necessity,
+      limitId: sourceRow.limitId,
+      tags: [...sourceRow.tags],
+      // If splitting a non-Kalan row, deduct from that source row so main total stays constant
+      deductFromId: isKalanRow ? undefined : sourceRow.id,
+    };
 
-      const remainingVal = Math.round((rawNumber - splitVal) * 100) / 100;
-
-      // 1. Ayrım: Kullanıcının girdiği ve yeni ayırdığı kısım (var olan kategori, etiket ve limit bilgileri bağımsız olarak kopyalanır)
-      const split1Title = customTitle || '1. Ayrım';
-      const split2Title = title.trim() || '2. Ayrım';
-
-      const split1: SplitItem = {
-        id: 'split-1',
-        name: split1Title,
-        amount: splitVal,
-        categoryId,
-        subcategoryId,
-        necessity,
-        limitId,
-        tags: [...tags],
-        title: split1Title,
-      };
-
-      // 2. Ayrım (Kalan kısım): Bölünmeden önceki orijinal başlık, kategori ve etiketleri üzerine alır
-      const split2: SplitItem = {
-        id: 'split-2',
-        name: split2Title,
-        amount: remainingVal,
-        categoryId,
-        subcategoryId,
-        necessity,
-        limitId,
-        tags: [...tags],
-        title: split2Title,
-      };
-
-      setSplits([split1, split2]);
-      setIsSplitMode(true);
-      setIsSplitBarOpen(false);
-      setSplitInputAmount('');
-      setSplitInputTitle('');
-      // Yeni ayrılan kısma odaklan ve form alanlarını ayarla (bilgiler bağımsız olarak kopyalanır)
-      setActiveSplitIndex(0);
-      setActiveSplitAmountInput(String(splitVal));
-      setCategoryId(categoryId);
-      setSubcategoryId(subcategoryId);
-      setNecessity(necessity);
-      setLimitId(limitId);
-      setTags([...tags]);
-      setTitle(split1Title);
-      return;
-    }
-
-    // SCENARIO 2: RECURRING SPLIT - Seçili mevcut sekmeden yeni bir parça ayırma
-    const activeSplit = splits[activeSplitIndex];
-    if (!activeSplit) return;
-
-    if (splitVal >= activeSplit.amount) {
-      alert(
-        `Ayrılacak miktar seçili ayrımın tutarından (${formatCurrency(activeSplit.amount)}) küçük olmalıdır.`
-      );
-      return;
-    }
-
-    const separatedPortion = splitVal;
-    const remainingPortion = Math.round((activeSplit.amount - splitVal) * 100) / 100;
-    const newSplitTitle = customTitle || `${splits.length + 1}. Ayrım`;
-
-    // Kaynak ayrımın mevcut meta bilgilerini bağımsız kopyala
-    const sourceCategoryId = categoryId || activeSplit.categoryId || '';
-    const sourceSubcategoryId = subcategoryId || activeSplit.subcategoryId || '';
-    const sourceNecessity = necessity || activeSplit.necessity || 'Tanımsız';
-    const sourceLimitId = limitId || activeSplit.limitId || '';
-    const sourceTags = [...(tags.length > 0 ? tags : activeSplit.tags)];
-
-    // Build new updated splits array
-    const newSplits: SplitItem[] = [];
-    splits.forEach((s, idx) => {
-      if (idx === activeSplitIndex) {
-        // Yeni ayrılan kısım (bilgiler kopyalanır, ancak tamamen bağımsızdır)
-        newSplits.push({
-          id: `split-${Date.now()}`,
-          name: newSplitTitle,
-          amount: separatedPortion,
-          categoryId: sourceCategoryId,
-          subcategoryId: sourceSubcategoryId,
-          necessity: sourceNecessity,
-          limitId: sourceLimitId,
-          tags: [...sourceTags],
-          title: newSplitTitle,
-        });
-
-        // Kalan kısım: Mevcut etiket, kategori ve başlıklarını korur
-        newSplits.push({
-          ...s,
-          amount: remainingPortion,
-          categoryId: sourceCategoryId,
-          subcategoryId: sourceSubcategoryId,
-          necessity: sourceNecessity,
-          limitId: sourceLimitId,
-          tags: [...sourceTags],
-          title: title || s.title,
-        });
+    setSplits(prev => {
+      const next = [...prev];
+      if (isKalanRow) {
+        // Insert right above Kalan so Kalan stays at the bottom and auto-recalculates
+        next.splice(rowIndex, 0, newRow);
       } else {
-        newSplits.push(s);
+        // Insert right underneath the row being split
+        next.splice(rowIndex + 1, 0, newRow);
       }
+      return next;
     });
 
-    setSplits(newSplits);
-    setIsSplitBarOpen(false);
-    setSplitInputAmount('');
-    setSplitInputTitle('');
-    setActiveSplitIndex(activeSplitIndex);
-    setActiveSplitAmountInput(String(separatedPortion));
-    setCategoryId(sourceCategoryId);
-    setSubcategoryId(sourceSubcategoryId);
-    setNecessity(sourceNecessity);
-    setLimitId(sourceLimitId);
-    setTags([...sourceTags]);
-    setTitle(newSplitTitle);
+    setNewlyCreatedSplitId(newId);
+  };
+
+  // Change a split row's amount inline
+  const handleRowAmountChange = (rowIndex: number, valStr: string) => {
+    const parsed = evaluateFormula(valStr);
+    const newVal = isNaN(parsed) ? 0 : Math.max(0, parsed);
+    const isKalanRow = rowIndex === splits.length - 1;
+
+    setSplits(prev => {
+      const next = prev.map(item => ({ ...item }));
+      const target = next[rowIndex];
+      if (!target) return prev;
+
+      if (isKalanRow) {
+        // Editing Kalan directly updates the Main Total
+        target.amount = newVal;
+        target.amountInput = valStr;
+        const otherSum = next.slice(0, -1).reduce((s, item) => s + item.amount, 0);
+        const newTotal = Math.round((otherSum + newVal) * 100) / 100;
+        setAmount(String(newTotal));
+        return next;
+      }
+
+      // Non-Kalan row: check if it deducts from a specific parent row
+      if (target.deductFromId) {
+        const sourceIdx = next.findIndex(item => item.id === target.deductFromId);
+        if (sourceIdx !== -1 && sourceIdx !== rowIndex) {
+          const oldVal = target.amount;
+          const delta = newVal - oldVal;
+          const updatedSourceAmt = Math.max(0, Math.round((next[sourceIdx].amount - delta) * 100) / 100);
+          next[sourceIdx].amount = updatedSourceAmt;
+          next[sourceIdx].amountInput = String(updatedSourceAmt);
+          target.amount = newVal;
+          target.amountInput = valStr;
+          return next;
+        }
+      }
+
+      // Standard non-Kalan row: deducts from Kalan (last row)
+      target.amount = newVal;
+      target.amountInput = valStr;
+      const nonKalanSum = next.slice(0, -1).reduce((s, item) => s + item.amount, 0);
+      const newKalan = Math.max(0, Math.round((rawNumber - nonKalanSum) * 100) / 100);
+      const lastIdx = next.length - 1;
+      next[lastIdx].amount = newKalan;
+      next[lastIdx].amountInput = String(newKalan);
+      return next;
+    });
+  };
+
+  const handleRowAmountBlur = (rowIndex: number) => {
+    const row = splits[rowIndex];
+    if (!row) return;
+    if (isFormulaExpression(row.amountInput)) {
+      const val = evaluateFormula(row.amountInput);
+      if (!isNaN(val) && val >= 0) {
+        handleRowAmountChange(rowIndex, String(val));
+      }
+    }
+  };
+
+  const handleRowTitleChange = (rowIndex: number, newTitle: string) => {
+    setSplits(prev => {
+      const next = [...prev];
+      if (!next[rowIndex]) return prev;
+      const isLast = rowIndex === next.length - 1;
+      next[rowIndex] = {
+        ...next[rowIndex],
+        title: newTitle,
+        name: newTitle.trim() || (isLast ? 'Kalan' : `${rowIndex + 1}. Ayrım`),
+      };
+      return next;
+    });
+  };
+
+  const handleDeleteSplitRow = (rowIndex: number) => {
+    if (splits.length <= 2) {
+      handleCancelSplitMode();
+      return;
+    }
+
+    setSplits(prev => {
+      const next = prev.map(item => ({ ...item }));
+      const removed = next[rowIndex];
+      if (!removed) return prev;
+      next.splice(rowIndex, 1);
+
+      // Return removed amount to its deductFromId row or to Kalan (last row)
+      if (removed.deductFromId) {
+        const sourceIdx = next.findIndex(item => item.id === removed.deductFromId);
+        if (sourceIdx !== -1) {
+          const restored = Math.round((next[sourceIdx].amount + removed.amount) * 100) / 100;
+          next[sourceIdx].amount = restored;
+          next[sourceIdx].amountInput = String(restored);
+          return next;
+        }
+      }
+
+      const lastIdx = next.length - 1;
+      if (lastIdx >= 0) {
+        const restored = Math.round((next[lastIdx].amount + removed.amount) * 100) / 100;
+        next[lastIdx].amount = restored;
+        next[lastIdx].amountInput = String(restored);
+      }
+      return next;
+    });
+  };
+
+  const handleSaveSplitItem = (splitId: string, updated: Partial<SplitItemData>) => {
+    setSplits(prev =>
+      prev.map(item => (item.id === splitId ? { ...item, ...updated } : item))
+    );
   };
 
   const handleCancelSplitMode = () => {
     if (confirm('Ayrımı iptal edip harcamayı tek parça haline getirmek istiyor musunuz?')) {
       setIsSplitMode(false);
-      setIsSplitBarOpen(false);
-      setSplitInputAmount('');
-      setSplitInputTitle('');
       setSplits([]);
-      setActiveSplitIndex(0);
-      setActiveSplitAmountInput('');
+      setEditingSplitId(null);
+      setNewlyCreatedSplitId(null);
     }
   };
 
-  // Sync current form fields into active split item
-  const updateActiveSplit = (updatedFields: Partial<SplitItem>) => {
-    if (!isSplitMode || splits.length === 0) return;
-    setSplits(prev => {
-      const next = [...prev];
-      if (next[activeSplitIndex]) {
-        next[activeSplitIndex] = {
-          ...next[activeSplitIndex],
-          ...updatedFields,
-        };
-      }
-      return next;
-    });
-  };
-
-  // When switching split tab
-  const handleSelectSplitTab = (index: number) => {
-    if (index === activeSplitIndex || !splits[index]) return;
-    // Save current fields to current active split first
-    const currentSplit = splits[activeSplitIndex];
-    if (currentSplit) {
-      currentSplit.categoryId = categoryId;
-      currentSplit.subcategoryId = subcategoryId;
-      currentSplit.necessity = necessity;
-      currentSplit.limitId = limitId;
-      currentSplit.tags = [...tags];
-      currentSplit.title = title;
-      currentSplit.name = title || currentSplit.name;
-      currentSplit.amount = splits[activeSplitIndex].amount;
-    }
-
-    // Switch to target split and populate form fields
-    const targetSplit = splits[index];
-    setActiveSplitIndex(index);
-    setActiveSplitAmountInput(String(targetSplit.amount || ''));
-    setCategoryId(targetSplit.categoryId || '');
-    setSubcategoryId(targetSplit.subcategoryId || '');
-    setNecessity(targetSplit.necessity || 'Tanımsız');
-    setLimitId(targetSplit.limitId || '');
-    setTags([...targetSplit.tags]);
-    setTitle(targetSplit.title || '');
-  };
-
-  // Handler for active split's amount modification: updates split amount and automatically recalculates total
-  const handleSplitAmountInputChange = (valStr: string) => {
-    setActiveSplitAmountInput(valStr);
-    const parsed = evaluateFormula(valStr);
-    const newAmount = isNaN(parsed) ? 0 : Math.max(0, parsed);
-
-    setSplits(prev => {
-      const next = [...prev];
-      if (!next[activeSplitIndex]) return prev;
-      next[activeSplitIndex] = {
-        ...next[activeSplitIndex],
-        amount: newAmount,
-      };
-
-      // Recalculate total amount from all splits
-      const newTotal = next.reduce((sum, s) => sum + s.amount, 0);
-      const roundedTotal = Math.round(newTotal * 100) / 100;
-      setAmount(String(roundedTotal));
-
-      return next;
-    });
-  };
-
-  const resolveActiveSplitAmountFormula = () => {
-    if (isFormulaExpression(activeSplitAmountInput)) {
-      const val = evaluateFormula(activeSplitAmountInput);
-      if (!isNaN(val) && val > 0) {
-        handleSplitAmountInputChange(String(val));
-      }
-    }
-  };
-
-  // Handler for title change: immediately syncs with active split title & tab name
   const handleTitleChange = (newTitle: string) => {
     setTitle(newTitle);
-    if (isSplitMode && splits[activeSplitIndex]) {
-      updateActiveSplit({ title: newTitle, name: newTitle || `${activeSplitIndex + 1}. Ayrım` });
-    }
   };
 
-  // Keep active split item synced as user edits inputs
   const handleCategoryChange = (catId: string) => {
     setCategoryId(catId);
     setSubcategoryId('');
-    if (isSplitMode) {
-      updateActiveSplit({ categoryId: catId, subcategoryId: '' });
-    }
   };
 
   const handleSubcategoryChange = (subId: string) => {
     setSubcategoryId(subId);
-    if (isSplitMode) {
-      updateActiveSplit({ subcategoryId: subId });
-    }
   };
 
   const handleNecessityChange = (nec: NecessityLevel) => {
     setNecessity(nec);
-    if (isSplitMode) {
-      updateActiveSplit({ necessity: nec });
-    }
   };
 
   const handleLimitChange = (limId: string) => {
     setLimitId(limId);
-    if (isSplitMode) {
-      updateActiveSplit({ limitId: limId });
-    }
   };
 
   if (!isOpen) return null;
@@ -738,12 +669,9 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
   const handleClose = () => {
     setEditingExpense(null);
     setIsSplitMode(false);
-    setIsSplitBarOpen(false);
-    setSplitInputAmount('');
-    setSplitInputTitle('');
     setSplits([]);
-    setActiveSplitIndex(0);
-    setActiveSplitAmountInput('');
+    setEditingSplitId(null);
+    setNewlyCreatedSplitId(null);
     onClose();
   };
 
@@ -762,20 +690,12 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
 
     // 1. IS SPLIT MODE: Create or update batch of expenses linked together
     if (isSplitMode && splits.length > 0) {
-      // Ensure the active split has the latest state from current inputs
       const finalSplits = splits.map((s, idx) => {
-        if (idx === activeSplitIndex) {
-          return {
-            ...s,
-            categoryId,
-            subcategoryId,
-            necessity,
-            limitId,
-            tags: [...tags],
-            title: title.trim() || s.title || `${idx + 1}. Ayrım`,
-          };
-        }
-        return s;
+        const isLast = idx === splits.length - 1;
+        return {
+          ...s,
+          title: s.title.trim() || (isLast ? (title.trim() || 'Kalan') : `${idx + 1}. Ayrım`),
+        };
       });
 
       // VALIDATION: Total amount check
@@ -1441,7 +1361,7 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
                       : (paymentType === 'taksitli' && !isAmountTotal ? 'Her Bir Taksit Tutarı (TL)' : 'Tutar (TL)')} <span className="text-rose-400">*</span>
                   </label>
                   <div className="flex items-center gap-1">
-                    {isSplitMode && (
+                    {isSplitMode ? (
                       <button
                         type="button"
                         onClick={handleCancelSplitMode}
@@ -1450,16 +1370,17 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
                       >
                         Ayrımı Kaldır
                       </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={handleStartSplitMode}
+                        className="px-2 py-0.5 rounded-lg text-[10px] font-bold flex items-center gap-1 transition-all shadow-sm bg-teal-500/20 text-teal-300 border border-teal-500/40 hover:bg-teal-500/30"
+                        title="Harcamayı birden fazla kategori ve etikete ayır"
+                      >
+                        <Scissors className="w-3 h-3" />
+                        <span>Ayır</span>
+                      </button>
                     )}
-                    <button
-                      type="button"
-                      onClick={handleOpenSplitBar}
-                      className="px-2 py-0.5 rounded-lg text-[10px] font-bold flex items-center gap-1 transition-all shadow-sm bg-teal-500/20 text-teal-300 border border-teal-500/40 hover:bg-teal-500/30"
-                      title={isSplitMode ? `${activeSplitIndex + 1}. Ayrımı Tekrar Ayır` : 'Harcamayı birden fazla kategori ve etikete ayır'}
-                    >
-                      <Scissors className="w-3 h-3" />
-                      <span>{isSplitMode ? `${activeSplitIndex + 1}. Ayrımı Ayır` : 'Ayır'}</span>
-                    </button>
                   </div>
                 </div>
                 <div className="relative">
@@ -1616,290 +1537,196 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
               </div>
             </div>
 
-            {/* AYIR BUTONU TIKLANDIĞINDA AÇILAN YATAY GİRİŞ BARI */}
-            {isSplitBarOpen && (
-              <div className="p-3 bg-slate-900/95 border border-teal-500/50 rounded-xl space-y-2 animate-in fade-in zoom-in-95 duration-150">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-bold text-teal-300 flex items-center gap-1.5">
-                    <Scissors className="w-3.5 h-3.5" />
-                    <span>
-                      {isSplitMode && splits[activeSplitIndex]
-                        ? `${activeSplitIndex + 1}. Ayrımı Ayır (${formatCurrency(splits[activeSplitIndex].amount)})`
-                        : 'Ayrılacak Miktarı Giriniz'}
-                    </span>
-                  </span>
-                  <span className="text-[11px] text-slate-400">
-                    {isSplitMode && splits[activeSplitIndex] ? (
-                      <>Seçili Ayrım: <b className="text-white">{formatCurrency(splits[activeSplitIndex].amount)}</b></>
-                    ) : (
-                      <>Toplam: <b className="text-white">{formatCurrency(rawNumber)}</b></>
-                    )}
-                  </span>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <div className="relative flex-1">
-                    <input
-                      ref={splitInputRef}
-                      type="text"
-                      inputMode="decimal"
-                      placeholder="Ayrılacak Tutar (Örn: 150 veya =50+100)..."
-                      value={splitInputAmount}
-                      onChange={e => setSplitInputAmount(e.target.value)}
-                      onBlur={() => {
-                        if (isFormulaExpression(splitInputAmount)) {
-                          const val = evaluateFormula(splitInputAmount);
-                          if (!isNaN(val) && val > 0) setSplitInputAmount(String(val));
-                        }
-                      }}
-                      onKeyDown={e => {
-                        if (e.key === 'Enter') {
-                          e.preventDefault();
-                          if (isFormulaExpression(splitInputAmount)) {
-                            const val = evaluateFormula(splitInputAmount);
-                            if (!isNaN(val) && val > 0) {
-                              setSplitInputAmount(String(val));
-                              return;
-                            }
-                          }
-                          handleConfirmSplit();
-                        }
-                      }}
-                      className="w-full px-3 py-1.5 pr-8 bg-slate-800 border border-slate-700 focus:border-teal-400 rounded-lg text-xs text-white outline-none"
-                      autoFocus
-                    />
-                    <span className="absolute right-2.5 top-1.5 text-xs text-slate-400 font-semibold pointer-events-none">TL</span>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={handleConfirmSplit}
-                    className="px-3.5 py-1.5 bg-teal-500 hover:bg-teal-400 text-slate-950 font-bold text-xs rounded-lg transition-colors shadow-sm shrink-0"
-                  >
-                    OK / Ayır
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setIsSplitBarOpen(false)}
-                    className="p-1.5 text-slate-400 hover:text-white rounded-lg shrink-0"
-                    title="Kapat"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-
-                {/* Ayrılacak Tutar İçin Mobil Hızlı İşlem Tuşları */}
-                <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
-                  {(['+', '-', '*', '/', '(', ')'] as const).map(op => (
-                    <button
-                      key={op}
-                      type="button"
-                      onMouseDown={e => e.preventDefault()}
-                      onClick={() => insertOperator(splitInputRef, splitInputAmount, setSplitInputAmount, op)}
-                      className="flex-1 min-w-[28px] py-0.5 rounded-md bg-slate-800 hover:bg-slate-700 active:scale-95 border border-slate-700/80 text-teal-300 font-bold text-xs text-center transition-all select-none"
-                    >
-                      {op === '*' ? '×' : op === '/' ? '÷' : op}
-                    </button>
-                  ))}
-                  <button
-                    type="button"
-                    onMouseDown={e => e.preventDefault()}
-                    onClick={() => {
-                      if (isFormulaExpression(splitInputAmount)) {
-                        const val = evaluateFormula(splitInputAmount);
-                        if (!isNaN(val) && val > 0) setSplitInputAmount(String(val));
-                      } else {
-                        insertOperator(splitInputRef, splitInputAmount, setSplitInputAmount, '=');
-                      }
-                    }}
-                    className="flex-1 min-w-[34px] py-0.5 px-1.5 rounded-md bg-teal-500/20 hover:bg-teal-500/30 border border-teal-500/40 text-teal-300 font-extrabold text-xs text-center transition-all select-none active:scale-95"
-                  >
-                    =
-                  </button>
-                </div>
-
-                {/* Ayrılacak Tutarın Hemen Altında: Ayrılan Yerin Başlığı */}
-                <div className="relative">
-                  <input
-                    type="text"
-                    placeholder="Ayırdığınız yerin başlığı (Örn: Market, Giyim, Yemek...)"
-                    value={splitInputTitle}
-                    onChange={e => setSplitInputTitle(e.target.value)}
-                    onKeyDown={e => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        handleConfirmSplit();
-                      }
-                    }}
-                    className="w-full px-3 py-1.5 bg-slate-800/90 border border-slate-700/80 focus:border-teal-400 rounded-lg text-xs text-white placeholder-slate-500 outline-none"
-                  />
-                </div>
-
-                {(() => {
-                  const evaluatedSplitVal = evaluateFormula(splitInputAmount);
-                  if (isNaN(evaluatedSplitVal) || evaluatedSplitVal <= 0) return null;
-                  return (
-                    <div className="text-[11px] text-teal-300/90 flex justify-between bg-slate-800/60 px-2 py-1 rounded-md">
-                      {isSplitMode && splits[activeSplitIndex] ? (
-                        evaluatedSplitVal < splits[activeSplitIndex].amount ? (
-                          <>
-                            <span>1. Kısım: <b>{formatCurrency(evaluatedSplitVal)}</b></span>
-                            <span>2. Kısım: <b>{formatCurrency(splits[activeSplitIndex].amount - evaluatedSplitVal)}</b></span>
-                          </>
-                        ) : (
-                          <span className="text-rose-400">Girilen tutar seçili ayrımın tutarından küçük olmalıdır!</span>
-                        )
-                      ) : (
-                        evaluatedSplitVal < rawNumber ? (
-                          <>
-                            <span>1. Ayrım: <b>{formatCurrency(evaluatedSplitVal)}</b></span>
-                            <span>2. Ayrım (Kalan): <b>{formatCurrency(rawNumber - evaluatedSplitVal)}</b></span>
-                          </>
-                        ) : (
-                          <span className="text-rose-400">Girilen tutar toplam tutardan küçük olmalıdır!</span>
-                        )
-                      )}
-                    </div>
-                  );
-                })()}
-              </div>
-            )}
-
-            {/* BÖLÜNDÜKTEN SONRA OLUŞAN AYRIM TABLARI (TABS BAR) */}
+            {/* SATIR BAZLI AYRIM LİSTESİ */}
             {isSplitMode && splits.length > 0 && (
-              <div className="pt-2 border-t border-slate-700/60 space-y-2">
+              <div className="pt-2.5 border-t border-slate-700/60 space-y-2">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="text-[11px] font-bold text-teal-300 flex items-center gap-1">
+                  <span className="text-[11px] font-bold text-teal-300 flex items-center gap-1.5">
                     <Layers className="w-3.5 h-3.5 text-teal-400" />
-                    <span>Ayrım Sekmeleri (Düzenlemek istediğiniz kısmı seçin):</span>
+                    <span>Harcama Ayrımları ({splits.length} Satır)</span>
                   </span>
-                  <button
-                    type="button"
-                    onClick={handleCancelSplitMode}
-                    className="text-[10px] text-rose-400 hover:text-rose-300 underline"
-                  >
-                    Ayrımı Kaldır
-                  </button>
+                  <span className="text-[10px] text-slate-400">
+                    Detay ataması için satırdaki düzenle butonuna tıklayın
+                  </span>
                 </div>
 
-                {/* Uyarı: Ana tutar ayrımların altına düşerse */}
+                {/* Uyarı: Ana tutar ayrımların altına düşerse veya toplam uyuşmazsa */}
                 {(() => {
                   const splitsSum = splits.reduce((sum, s) => sum + s.amount, 0);
+                  const nonKalanSum = splits.slice(0, -1).reduce((sum, s) => sum + s.amount, 0);
                   const remaining = splits[splits.length - 1]?.amount || 0;
+
+                  if (rawNumber > 0 && nonKalanSum >= rawNumber) {
+                    return (
+                      <div className="p-2 rounded-lg bg-rose-500/15 border border-rose-500/40 text-[11px] text-rose-300">
+                        ⚠️ Toplam tutar ({formatCurrency(rawNumber)}), ayrılan tutarların toplamından ({formatCurrency(nonKalanSum)}) büyük olmalıdır!
+                      </div>
+                    );
+                  }
                   if (rawNumber > 0 && Math.abs(splitsSum - rawNumber) > 0.05) {
                     return (
-                      <div className="p-2 rounded-lg bg-rose-500/15 border border-rose-500/40 text-[11px] text-rose-300 flex items-center justify-between">
-                        <span>⚠️ Toplam tutar ({formatCurrency(rawNumber)}) ayrımlar toplamından ({formatCurrency(splitsSum)}) farklı!</span>
+                      <div className="p-2 rounded-lg bg-rose-500/15 border border-rose-500/40 text-[11px] text-rose-300">
+                        ⚠️ Ayrımlar toplamı ({formatCurrency(splitsSum)}), ana tutara ({formatCurrency(rawNumber)}) eşit olmalıdır!
                       </div>
                     );
                   }
                   if (remaining <= 0) {
                     return (
                       <div className="p-2 rounded-lg bg-amber-500/15 border border-amber-500/40 text-[11px] text-amber-300">
-                        ⚠️ Toplam tutar düşürüldü ve kalan ayrım 0 TL oldu. Lütfen toplam tutarı veya diğer ayrımları kontrol ediniz.
+                        ⚠️ Kalan tutar 0 TL oldu. Lütfen toplam tutarı veya ayrılan miktarları kontrol ediniz.
                       </div>
                     );
                   }
                   return null;
                 })()}
 
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                {/* Satırlar */}
+                <div className="space-y-2">
                   {splits.map((sp, idx) => {
-                    const isTabActive = activeSplitIndex === idx;
+                    const isKalanRow = idx === splits.length - 1;
+                    const rowLabel = isKalanRow ? 'Kalan' : `${idx + 1}. Ayrım`;
+                    const cat = categories.find(c => c.id === sp.categoryId);
+                    const lim = limits.find(l => l.id === sp.limitId);
+
                     return (
-                      <button
+                      <div
                         key={sp.id}
-                        type="button"
-                        onClick={() => handleSelectSplitTab(idx)}
-                        className={`p-2 rounded-xl border text-left transition-all ${
-                          isTabActive
-                            ? 'bg-teal-500/20 border-teal-400 ring-1 ring-teal-400/50 shadow-md'
-                            : 'bg-slate-800/80 border-slate-700 hover:bg-slate-800 hover:border-slate-600'
+                        className={`p-2.5 rounded-xl border transition-all space-y-2 ${
+                          isKalanRow
+                            ? 'bg-emerald-950/25 border-emerald-500/40'
+                            : 'bg-slate-900/70 border-slate-700/80'
                         }`}
                       >
-                        <div className="flex items-center justify-between">
-                          <span className={`text-[11px] font-bold truncate mr-1.5 ${isTabActive ? 'text-teal-300' : 'text-slate-300'}`}>
-                            {sp.title || `${idx + 1}. Ayrım`}
+                        {/* Üst Satır: Rozet + Başlık + Tutar + Aksiyonlar */}
+                        <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5">
+                          {/* Satır Etiketi */}
+                          <span
+                            className={`text-[10px] font-black px-2 py-1 rounded-lg border shrink-0 ${
+                              isKalanRow
+                                ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                                : 'bg-teal-500/15 text-teal-300 border-teal-500/30'
+                            }`}
+                          >
+                            {rowLabel}
                           </span>
-                          <span className={`text-xs font-black shrink-0 ${isTabActive ? 'text-emerald-300' : 'text-slate-200'}`}>
-                            {formatCurrency(sp.amount)}
-                          </span>
+
+                          {/* Başlık Girişi */}
+                          <input
+                            type="text"
+                            placeholder={isKalanRow ? 'Kalan başlığı...' : `${idx + 1}. Ayrım (örn: Temel gıda)`}
+                            value={sp.title}
+                            onChange={e => handleRowTitleChange(idx, e.target.value)}
+                            className="flex-1 min-w-[110px] px-2.5 py-1.5 bg-slate-800/90 border border-slate-700 focus:border-teal-400 rounded-lg text-xs text-white placeholder-slate-500 outline-none"
+                          />
+
+                          {/* Tutar Girişi */}
+                          <div className="relative w-28 shrink-0">
+                            <input
+                              type="text"
+                              inputMode="decimal"
+                              placeholder="0.00"
+                              autoFocus={newlyCreatedSplitId === sp.id}
+                              value={sp.amountInput}
+                              onChange={e => handleRowAmountChange(idx, e.target.value)}
+                              onBlur={() => handleRowAmountBlur(idx)}
+                              onKeyDown={e => {
+                                if (e.key === 'Enter' && isFormulaExpression(sp.amountInput)) {
+                                  e.preventDefault();
+                                  handleRowAmountBlur(idx);
+                                }
+                              }}
+                              className={`w-full px-2.5 py-1.5 pr-7 bg-slate-800 border rounded-lg text-xs font-bold text-right text-white outline-none ${
+                                isKalanRow
+                                  ? 'border-emerald-500/50 focus:border-emerald-400 text-emerald-300'
+                                  : 'border-slate-700 focus:border-teal-400'
+                              }`}
+                            />
+                            <span className="absolute right-2 top-1.5 text-[10px] text-slate-400 font-bold pointer-events-none">
+                              TL
+                            </span>
+                          </div>
+
+                          {/* Aksiyon Butonları */}
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => setEditingSplitId(sp.id)}
+                              className="p-1.5 rounded-lg bg-teal-500/15 hover:bg-teal-500/25 text-teal-300 border border-teal-500/30 transition-colors"
+                              title="Kategori, Tasarruf, Limit ve Etiket Ata"
+                            >
+                              <SlidersHorizontal className="w-3.5 h-3.5" />
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => handleSplitRow(idx)}
+                              className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700 transition-colors"
+                              title="Bu satırı tekrar ayır"
+                            >
+                              <Scissors className="w-3.5 h-3.5" />
+                            </button>
+
+                            {!isKalanRow && (
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteSplitRow(idx)}
+                                className="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-500/20 text-slate-400 hover:text-rose-400 border border-slate-700 transition-colors"
+                                title="Bu satırı sil"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
                         </div>
-                        <div className="text-[9px] text-slate-400 truncate mt-0.5">
-                          {sp.categoryId ? (categories.find(c => c.id === sp.categoryId)?.name || 'Kategori Seçili') : 'Kategori Seçilmedi'}
+
+                        {/* Alt Özet: Atanan Kategori, Tasarruf, Limit, Etiketler */}
+                        <div className="flex items-center justify-between gap-2 flex-wrap pt-1 border-t border-slate-800/70">
+                          <div className="flex items-center gap-1.5 flex-wrap text-[10px]">
+                            {cat ? (
+                              <span
+                                className="px-1.5 py-0.2 rounded font-bold text-slate-950"
+                                style={{ backgroundColor: cat.color || '#3b82f6' }}
+                              >
+                                {cat.name}
+                              </span>
+                            ) : (
+                              <span className="px-1.5 py-0.2 rounded bg-slate-800 text-slate-400 border border-slate-700">
+                                Kategori Yok
+                              </span>
+                            )}
+
+                            {sp.necessity && sp.necessity !== 'Tanımsız' && (
+                              <span className="px-1.5 py-0.2 rounded bg-purple-500/15 text-purple-300 border border-purple-500/30 font-medium">
+                                {sp.necessity}
+                              </span>
+                            )}
+
+                            {lim && (
+                              <span className="px-1.5 py-0.2 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 font-medium">
+                                {lim.name}
+                              </span>
+                            )}
+
+                            {sp.tags.length > 0 && (
+                              <span className="text-teal-400/90 font-medium">
+                                {sp.tags.slice(0, 3).map(t => `#${t}`).join(' ')}
+                                {sp.tags.length > 3 ? ` +${sp.tags.length - 3}` : ''}
+                              </span>
+                            )}
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => setEditingSplitId(sp.id)}
+                            className="text-[10px] font-semibold text-teal-400 hover:text-teal-300 underline shrink-0"
+                          >
+                            Atamaları Düzenle
+                          </button>
                         </div>
-                      </button>
+                      </div>
                     );
                   })}
                 </div>
-
-                {/* AKTİF AYRIM TUTARI DÜZENLEME KARTI */}
-                {splits[activeSplitIndex] && (
-                  <div className="p-2.5 bg-gradient-to-r from-teal-950/40 via-slate-800/60 to-slate-800/40 rounded-xl border border-teal-500/40 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-2 mt-2">
-                    <div>
-                      <label className="text-xs font-bold text-teal-300 flex items-center gap-1.5">
-                        <Coins className="w-3.5 h-3.5 text-teal-400" />
-                        <span>{splits[activeSplitIndex].title || `${activeSplitIndex + 1}. Ayrım`} Tutarı</span>
-                      </label>
-                      <p className="text-[10px] text-slate-400 mt-0.5">
-                        Bu ayrımın tutarını değiştirebilirsiniz. Toplam tutar otomatik güncellenir.
-                      </p>
-                    </div>
-                    <div className="w-full sm:w-52 space-y-1">
-                      <div className="relative">
-                        <input
-                          ref={activeSplitInputRef}
-                          type="text"
-                          inputMode="decimal"
-                          required
-                          placeholder="0.00 veya =50+100"
-                          value={activeSplitAmountInput}
-                          onChange={e => handleSplitAmountInputChange(e.target.value)}
-                          onBlur={resolveActiveSplitAmountFormula}
-                          onKeyDown={e => {
-                            if (e.key === 'Enter' && isFormulaExpression(activeSplitAmountInput)) {
-                              const val = evaluateFormula(activeSplitAmountInput);
-                              if (!isNaN(val) && val > 0) {
-                                e.preventDefault();
-                                handleSplitAmountInputChange(String(val));
-                              }
-                            }
-                          }}
-                          className="w-full px-3 py-1.5 bg-slate-900/90 border border-teal-500/60 focus:border-teal-400 rounded-lg text-white font-bold text-right pr-9 outline-none text-sm transition-all focus:ring-1 focus:ring-teal-400/50"
-                        />
-                        <span className="absolute right-3 top-1.5 text-xs text-teal-400 font-bold pointer-events-none">TL</span>
-                      </div>
-                      <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
-                        {(['+', '-', '*', '/'] as const).map(op => (
-                          <button
-                            key={op}
-                            type="button"
-                            onMouseDown={e => e.preventDefault()}
-                            onClick={() => insertOperator(activeSplitInputRef, activeSplitAmountInput, handleSplitAmountInputChange, op)}
-                            className="flex-1 py-0.5 rounded bg-slate-900/90 hover:bg-slate-800 active:scale-95 border border-slate-700/80 text-teal-300 font-bold text-[11px] text-center transition-all select-none"
-                          >
-                            {op === '*' ? '×' : op === '/' ? '÷' : op}
-                          </button>
-                        ))}
-                        <button
-                          type="button"
-                          onMouseDown={e => e.preventDefault()}
-                          onClick={() => {
-                            if (isFormulaExpression(activeSplitAmountInput)) {
-                              resolveActiveSplitAmountFormula();
-                            } else {
-                              insertOperator(activeSplitInputRef, activeSplitAmountInput, handleSplitAmountInputChange, '=');
-                            }
-                          }}
-                          className="flex-1 py-0.5 rounded bg-teal-500/20 hover:bg-teal-500/30 border border-teal-500/40 text-teal-300 font-extrabold text-[11px] text-center transition-all select-none active:scale-95"
-                        >
-                          =
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                )}
               </div>
             )}
           </div>
@@ -1908,12 +1735,13 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
           <div className="flex items-center gap-2 py-0.5">
             <div className="flex-1 border-t border-slate-800"></div>
             <span className="text-[10px] uppercase tracking-wider font-semibold text-slate-500">
-              {isSplitMode ? `${splits[activeSplitIndex]?.title || `${activeSplitIndex + 1}. Ayrım`} Detayları (${formatCurrency(splits[activeSplitIndex]?.amount || 0)})` : 'Masraf Detayları'}
+              {isSplitMode ? 'Ortak Harcama Bilgileri' : 'Masraf Detayları'}
             </span>
             <div className="flex-1 border-t border-slate-800"></div>
           </div>
 
-          {/* Necessity (Tasarruf & İhtiyaç Seviyesi) */}
+          {/* Necessity (Tasarruf & İhtiyaç Seviyesi) - Tekli harcamada görünür */}
+          {!isSplitMode && (
           <div className="p-2.5 bg-slate-800/40 rounded-xl border border-slate-800 space-y-1.5">
             <label className="block text-xs font-medium text-slate-300 flex items-center justify-between">
               <span className="flex items-center gap-1.5 text-teal-400 font-semibold">
@@ -1940,9 +1768,11 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
               ))}
             </div>
           </div>
+          )}
 
           {/* Title & Description */}
           <div className="space-y-2">
+            {!isSplitMode && (
             <div>
               <label className="block text-xs font-medium text-slate-300 mb-1">
                 Başlık <span className="text-slate-500">(İsteğe Bağlı)</span>
@@ -1955,6 +1785,7 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
                 className="w-full px-3 py-1.5 bg-slate-800/80 border border-slate-700 focus:border-emerald-500 rounded-xl text-xs text-white placeholder-slate-500 outline-none"
               />
             </div>
+            )}
 
             <div>
               <label className="block text-xs font-medium text-slate-300 mb-1">
@@ -1970,7 +1801,8 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
             </div>
           </div>
 
-          {/* Category & Subcategory */}
+          {/* Category & Subcategory - Tekli harcamada görünür */}
+          {!isSplitMode && (
           <div className="space-y-2">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div>
@@ -2081,9 +1913,10 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
               </div>
             )}
           </div>
+          )}
 
           {/* Account & Limit */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div className={`grid grid-cols-1 ${!isSplitMode ? 'sm:grid-cols-2' : ''} gap-2.5`}>
             <div>
               <label className="block text-xs font-medium text-slate-300 mb-1 flex items-center justify-between">
                 <span className="flex items-center space-x-1">
@@ -2108,6 +1941,7 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
               </select>
             </div>
 
+            {!isSplitMode && (
             <div>
               <div className="flex items-center justify-between mb-1">
                 <label className="block text-xs font-medium text-slate-300 flex items-center space-x-1">
@@ -2157,9 +1991,11 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
                 })}
               </select>
             </div>
+            )}
           </div>
 
-          {/* Tags */}
+          {/* Tags - Tekli harcamada görünür */}
+          {!isSplitMode && (
           <div className="space-y-2">
             <label className="block text-xs font-medium text-slate-300 flex items-center justify-between">
               <span className="flex items-center space-x-1">
@@ -2331,6 +2167,7 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
               )}
             </div>
           </div>
+          )}
 
           </div>
 
@@ -2368,6 +2205,35 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
 
         </form>
       </div>
+
+      {/* Satır Bazlı Ayrım Atama Pop-up Penceresi */}
+      {(() => {
+        const editingIdx = editingSplitId ? splits.findIndex(s => s.id === editingSplitId) : -1;
+        const editingItem = editingIdx >= 0 ? splits[editingIdx] : null;
+        const isRemainingRow = editingIdx >= 0 && editingIdx === splits.length - 1;
+        const rowLabel = editingIdx >= 0 ? (isRemainingRow ? 'Kalan' : `${editingIdx + 1}. Ayrım`) : '';
+
+        return (
+          <SplitItemModal
+            isOpen={Boolean(editingItem)}
+            item={editingItem}
+            rowLabel={rowLabel}
+            isRemainingRow={isRemainingRow}
+            categories={categories}
+            limits={limits}
+            tagParents={tagParents}
+            allKnownTags={allKnownTags}
+            recentTags={recentTags}
+            topTags={topTags}
+            onClose={() => setEditingSplitId(null)}
+            onSave={(updated) => {
+              if (editingItem) {
+                handleSaveSplitItem(editingItem.id, updated);
+              }
+            }}
+          />
+        );
+      })()}
     </div>
   );
 };

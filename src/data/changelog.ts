@@ -7,6 +7,17 @@ export interface RevisionNote {
 
 export const REVISION_HISTORY: RevisionNote[] = [
   {
+    version: '2.11',
+    date: 'Aralık 2026',
+    title: 'Yenilenmiş Satır Bazlı Harcama Ayırma ve Pop-up Atama',
+    highlights: [
+      'Harcama ayırma (Split) akışı satır bazlı yapıya geçirildi: "Ayır" butonuna basıldığında anında 1. Ayrım ve Kalan satırları oluşur.',
+      'Toplam tutar ile Kalan satırı arasında çift yönlü anlık senkronizasyon ve tutar aşım uyarısı eklendi.',
+      'Hem Kalan hem de diğer ayrım satırlarının doğrudan kendi altından tekrar bölünebilmesi (ana toplamı bozmadan) sağlandı.',
+      'Her ayrım satırı için kategori, tasarruf seviyesi, bütçe limiti ve etiket atamalarının yapılabildiği bağımsız pop-up pencere eklendi.'
+    ],
+  },
+  {
     version: '2.10',
     date: 'Aralık 2026',
     title: 'Limitler Sekmesine Dönem Seçici Eklendi',
