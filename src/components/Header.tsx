@@ -9,7 +9,6 @@ import {
   Tag,
   ShieldAlert,
   CreditCard,
-  FolderTree,
   Sparkles,
   Plus,
   LogIn,
@@ -82,7 +81,6 @@ export const Header: React.FC<HeaderProps> = ({
     status: [
       { id: 'savings', label: 'Tasarruf & İhtiyaç', icon: <Sparkles className="w-3.5 h-3.5 text-purple-400" /> },
       { id: 'tag_query', label: 'Etiket Dağılımı', icon: <Tag className="w-3.5 h-3.5" /> },
-      { id: 'categories', label: 'Kategoriler & Pasta', icon: <FolderTree className="w-3.5 h-3.5" /> },
     ],
     accounts: [
       { id: 'accounts', label: 'Hesaplar & Bakiyeler', icon: <CreditCard className="w-3.5 h-3.5" /> },

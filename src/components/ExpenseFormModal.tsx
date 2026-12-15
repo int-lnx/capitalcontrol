@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { X, Tag as TagIcon, Check, Calendar, CreditCard, ShieldAlert, Sparkles, Edit3, Repeat, Clock, TrendingUp, Trash2, Plus, Scissors, Layers, Target, SlidersHorizontal } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { X, Tag as TagIcon, Check, Calendar, CreditCard, ShieldAlert, Sparkles, Edit3, Repeat, Clock, TrendingUp, Trash2, Scissors, Layers, Target, StickyNote } from 'lucide-react';
 import { useExpenses } from '../context/ExpenseContext';
 import type { PaymentType, RecurrenceFrequency, NecessityLevel, Expense } from '../types';
 import { getTodayString, formatCurrency, evaluateFormula, isFormulaExpression } from '../utils/formatters';
@@ -23,10 +24,42 @@ const NECESSITY_OPTIONS: { id: NecessityLevel; label: string; desc: string; colo
   { id: 'Tanımsız', label: 'Tanımsız', desc: 'Belirtilmemiş / nötr', color: 'from-slate-700/20 to-slate-800/20 text-slate-400 border-slate-700' },
 ];
 
+const SPLIT_ROW_NECESSITY_STYLES: Record<NecessityLevel, { container: string; title: string; amount: string }> = {
+  Fizyolojik: {
+    container: 'bg-emerald-950/35 border-emerald-500/50 hover:border-emerald-400',
+    title: 'text-emerald-200',
+    amount: 'text-emerald-300',
+  },
+  Temel: {
+    container: 'bg-blue-950/35 border-blue-500/50 hover:border-blue-400',
+    title: 'text-blue-200',
+    amount: 'text-blue-300',
+  },
+  Makul: {
+    container: 'bg-purple-950/35 border-purple-500/50 hover:border-purple-400',
+    title: 'text-purple-200',
+    amount: 'text-purple-300',
+  },
+  Kaçınılabilir: {
+    container: 'bg-amber-950/35 border-amber-500/50 hover:border-amber-400',
+    title: 'text-amber-200',
+    amount: 'text-amber-300',
+  },
+  İsraf: {
+    container: 'bg-rose-950/40 border-rose-500/60 hover:border-rose-400',
+    title: 'text-rose-200',
+    amount: 'text-rose-300',
+  },
+  Tanımsız: {
+    container: 'bg-slate-900/70 border-slate-700/80 hover:border-slate-600',
+    title: 'text-slate-200',
+    amount: 'text-white',
+  },
+};
+
 export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onClose }) => {
   const {
     expenses,
-    categories,
     accounts,
     limits,
     addExpense,
@@ -36,7 +69,6 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
     updateSplitBatch,
     deleteExpense,
     deleteSplitBatch,
-    addCategory,
     editingExpense,
     setEditingExpense,
     tagParents
@@ -79,6 +111,12 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
   const [splits, setSplits] = useState<SplitItemData[]>([]);
   const [editingSplitId, setEditingSplitId] = useState<string | null>(null);
   const [newlyCreatedSplitId, setNewlyCreatedSplitId] = useState<string | null>(null);
+  const [activeSplitActionId, setActiveSplitActionId] = useState<string | null>(null);
+  const [isNoteModalOpen, setIsNoteModalOpen] = useState<boolean>(false);
+
+  // Long-press refs for split rows
+  const splitLongPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isSplitLongPressTriggeredRef = useRef<boolean>(false);
 
   // Input ref for mobile operator bar
   const amountInputRef = useRef<HTMLInputElement>(null);
@@ -105,11 +143,7 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
     }
   };
 
-  // Quick category creation states
-  const [isQuickAddingCat, setIsQuickAddingCat] = useState<boolean>(false);
-  const [quickCatName, setQuickCatName] = useState<string>('');
-  const [quickCatColor, setQuickCatColor] = useState<string>('#3b82f6');
-  const QUICK_COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#06b6d4', '#14b8a6'];
+  // Note: category UI removed; tags are used for classification
 
   // Pre-fill fields when editingExpense changes
   useEffect(() => {
@@ -579,20 +613,6 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
     }
   };
 
-  const handleRowTitleChange = (rowIndex: number, newTitle: string) => {
-    setSplits(prev => {
-      const next = [...prev];
-      if (!next[rowIndex]) return prev;
-      const isLast = rowIndex === next.length - 1;
-      next[rowIndex] = {
-        ...next[rowIndex],
-        title: newTitle,
-        name: newTitle.trim() || (isLast ? 'Kalan' : `${rowIndex + 1}. Ayrım`),
-      };
-      return next;
-    });
-  };
-
   const handleDeleteSplitRow = (rowIndex: number) => {
     if (splits.length <= 2) {
       handleCancelSplitMode();
@@ -645,15 +665,6 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
     setTitle(newTitle);
   };
 
-  const handleCategoryChange = (catId: string) => {
-    setCategoryId(catId);
-    setSubcategoryId('');
-  };
-
-  const handleSubcategoryChange = (subId: string) => {
-    setSubcategoryId(subId);
-  };
-
   const handleNecessityChange = (nec: NecessityLevel) => {
     setNecessity(nec);
   };
@@ -664,7 +675,23 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
 
   if (!isOpen) return null;
 
-  const selectedCategory = categories.find(c => c.id === categoryId);
+  const handleSplitPointerDown = (splitId: string) => {
+    isSplitLongPressTriggeredRef.current = false;
+    splitLongPressTimerRef.current = setTimeout(() => {
+      isSplitLongPressTriggeredRef.current = true;
+      setActiveSplitActionId(prev => (prev === splitId ? null : splitId));
+      if (typeof navigator !== 'undefined' && navigator.vibrate) {
+        try { navigator.vibrate(35); } catch (_) {}
+      }
+    }, 450);
+  };
+
+  const handleSplitPointerUpOrLeave = () => {
+    if (splitLongPressTimerRef.current) {
+      clearTimeout(splitLongPressTimerRef.current);
+      splitLongPressTimerRef.current = null;
+    }
+  };
 
   const handleClose = () => {
     setEditingExpense(null);
@@ -672,6 +699,8 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
     setSplits([]);
     setEditingSplitId(null);
     setNewlyCreatedSplitId(null);
+    setActiveSplitActionId(null);
+    setIsNoteModalOpen(false);
     onClose();
   };
 
@@ -840,32 +869,6 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
     }
 
     handleClose();
-  };
-
-  const handleSaveQuickCat = (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    if (!quickCatName.trim()) return;
-
-    addCategory({
-      name: quickCatName.trim(),
-      color: quickCatColor,
-      iconName: 'Folder',
-      subcategories: [],
-    });
-
-    // En son eklenen kategorinin seçilmesi için listeyi tarayacak
-    // Context senkron çalıştığından veya isim üzerinden eşleşebilir
-    const createdCatName = quickCatName.trim();
-    setQuickCatName('');
-    setIsQuickAddingCat(false);
-    
-    // Küçük bir gecikmeyle yeni oluşan kategoriyi seçelim
-    setTimeout(() => {
-      const found = categories.find(c => c.name.toLowerCase() === createdCatName.toLowerCase());
-      if (found) {
-        setCategoryId(found.id);
-      }
-    }, 50);
   };
 
   const handleDeleteExpense = () => {
@@ -1350,207 +1353,228 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
             </div>
           )}
 
-          {/* Amount & Date (REQUIRED) */}
-          <div className="p-3 bg-slate-800/40 rounded-2xl border border-slate-700/60 shadow-sm space-y-3">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="block text-xs font-semibold text-emerald-400">
-                    {paymentType === 'firsat'
-                      ? 'Kaçan Fırsat Tutarı (TL)'
-                      : (paymentType === 'taksitli' && !isAmountTotal ? 'Her Bir Taksit Tutarı (TL)' : 'Tutar (TL)')} <span className="text-rose-400">*</span>
-                  </label>
-                  <div className="flex items-center gap-1">
-                    {isSplitMode ? (
-                      <button
-                        type="button"
-                        onClick={handleCancelSplitMode}
-                        className="px-2 py-0.5 rounded-lg text-[10px] font-bold text-rose-400 bg-rose-500/15 border border-rose-500/30 hover:bg-rose-500/25 transition-all shadow-sm"
-                        title="Ayrımı İptal Et"
-                      >
-                        Ayrımı Kaldır
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={handleStartSplitMode}
-                        className="px-2 py-0.5 rounded-lg text-[10px] font-bold flex items-center gap-1 transition-all shadow-sm bg-teal-500/20 text-teal-300 border border-teal-500/40 hover:bg-teal-500/30"
-                        title="Harcamayı birden fazla kategori ve etikete ayır"
-                      >
-                        <Scissors className="w-3 h-3" />
-                        <span>Ayır</span>
-                      </button>
-                    )}
-                  </div>
-                </div>
-                <div className="relative">
-                  <input
-                    ref={amountInputRef}
-                    type="text"
-                    inputMode="decimal"
-                    required
-                    placeholder="0.00 veya =100+200"
-                    value={amount}
-                    onChange={e => handleAmountChange(e.target.value)}
-                    onBlur={resolveAmountFormula}
-                    onKeyDown={e => {
-                      if (e.key === 'Enter' && isFormulaExpression(amount)) {
-                        const val = evaluateFormula(amount);
-                        if (!isNaN(val) && val > 0) {
-                          e.preventDefault();
-                          handleAmountChange(String(val));
-                        }
-                      }
-                    }}
-                    className="w-full px-3 py-2 pr-10 bg-slate-800/90 border border-emerald-500/40 focus:border-emerald-400 rounded-xl text-white font-semibold placeholder-slate-500 outline-none transition-all"
-                  />
-                  <span className="absolute right-3 top-2 text-xs text-emerald-400 font-bold pointer-events-none">TL</span>
-                </div>
-
-                {/* Mobil Hızlı İşlem / Formül Tuşları */}
-                <div className="mt-1.5 flex items-center gap-1 overflow-x-auto no-scrollbar">
-                  {(['+', '-', '*', '/', '(', ')'] as const).map(op => (
-                    <button
-                      key={op}
-                      type="button"
-                      onMouseDown={e => e.preventDefault()}
-                      onClick={() => insertOperator(amountInputRef, amount, handleAmountChange, op)}
-                      className="flex-1 min-w-[30px] py-1 rounded-lg bg-slate-800 hover:bg-slate-700 active:scale-95 border border-slate-700/80 text-emerald-300 font-bold text-xs text-center transition-all select-none shadow-sm"
-                      title={`"${op}" ekle`}
-                    >
-                      {op === '*' ? '×' : op === '/' ? '÷' : op}
-                    </button>
-                  ))}
+          {/* 1. SATIR: Harcama Başlığı + Not İkonu : Tutar & 2. SATIR: Tarih + Hızlı Günler */}
+          <div className="p-3 bg-slate-800/40 rounded-2xl border border-slate-700/60 shadow-sm space-y-2.5">
+            {/* Üst Bilgi & Ayır Butonu */}
+            <div className="flex items-center justify-between">
+              <label className="text-[11px] font-semibold text-emerald-400">
+                {paymentType === 'firsat'
+                  ? 'Kaçan Fırsat Başlığı & Tutarı'
+                  : (paymentType === 'taksitli' && !isAmountTotal ? 'Başlık & Taksit Tutarı' : 'Harcama Başlığı & Tutarı')} <span className="text-rose-400">*</span>
+              </label>
+              <div className="flex items-center gap-1">
+                {isSplitMode ? (
                   <button
                     type="button"
-                    onMouseDown={e => e.preventDefault()}
-                    onClick={() => {
-                      if (isFormulaExpression(amount)) {
-                        resolveAmountFormula();
-                      } else {
-                        insertOperator(amountInputRef, amount, handleAmountChange, '=');
-                      }
-                    }}
-                    className={`flex-1 min-w-[36px] py-1 px-2 rounded-lg font-extrabold text-xs text-center transition-all select-none shadow-sm active:scale-95 border ${
-                      isAmountFormula && !isNaN(evaluatedAmount) && evaluatedAmount > 0
-                        ? 'bg-emerald-500 text-slate-950 border-emerald-400'
-                        : 'bg-slate-800 hover:bg-slate-700 text-teal-300 border-slate-700/80'
-                    }`}
-                    title={isAmountFormula ? 'Formülü Hesapla' : '"=" ekle'}
+                    onClick={handleCancelSplitMode}
+                    className="px-2 py-0.5 rounded-lg text-[10px] font-bold text-rose-400 bg-rose-500/15 border border-rose-500/30 hover:bg-rose-500/25 transition-all shadow-sm"
+                    title="Ayrımı İptal Et"
                   >
-                    =
+                    Ayrımı Kaldır
                   </button>
-                </div>
-
-                {isAmountFormula && (
-                  <div className="mt-1 flex items-center justify-between px-2 py-0.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-[11px]">
-                    <span className="text-slate-400">Formül Sonucu:</span>
-                    {!isNaN(evaluatedAmount) && evaluatedAmount > 0 ? (
-                      <button
-                        type="button"
-                        onMouseDown={e => e.preventDefault()}
-                        onClick={resolveAmountFormula}
-                        className="font-bold text-emerald-300 hover:text-emerald-200 flex items-center gap-1"
-                        title="Sonucu uygula"
-                      >
-                        <span>= {formatCurrency(evaluatedAmount)}</span>
-                        <span className="text-[9px] px-1 py-0.2 rounded bg-emerald-500/20 text-emerald-300">Uygula</span>
-                      </button>
-                    ) : (
-                      <span className="text-amber-400 font-medium">Hesaplanıyor...</span>
-                    )}
-                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleStartSplitMode}
+                    className="px-2 py-0.5 rounded-lg text-[10px] font-bold flex items-center gap-1 transition-all shadow-sm bg-teal-500/20 text-teal-300 border border-teal-500/40 hover:bg-teal-500/30"
+                    title="Harcamayı birden fazla satıra ayır"
+                  >
+                    <Scissors className="w-3 h-3" />
+                    <span>Ayır</span>
+                  </button>
                 )}
-              </div>
-
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="block text-xs font-semibold text-emerald-400">
-                    Tarih <span className="text-rose-400">*</span>
-                  </label>
-                  {/* Hızlı Tarih Seçim Butonları */}
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const today = new Date();
-                        setDate(today.toISOString().split('T')[0]);
-                      }}
-                      className={`px-1.5 py-0.5 rounded text-[10px] font-semibold transition-all ${
-                        date === getTodayString()
-                          ? 'bg-emerald-500 text-slate-950 shadow-sm'
-                          : 'bg-slate-800 text-slate-400 hover:text-white border border-slate-700/60'
-                      }`}
-                    >
-                      Bugün
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const yesterday = new Date();
-                        yesterday.setDate(yesterday.getDate() - 1);
-                        setDate(yesterday.toISOString().split('T')[0]);
-                      }}
-                      className={`px-1.5 py-0.5 rounded text-[10px] font-semibold transition-all ${
-                        (() => {
-                          const y = new Date();
-                          y.setDate(y.getDate() - 1);
-                          return date === y.toISOString().split('T')[0];
-                        })()
-                          ? 'bg-emerald-500 text-slate-950 shadow-sm'
-                          : 'bg-slate-800 text-slate-400 hover:text-white border border-slate-700/60'
-                      }`}
-                    >
-                      Dün
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const dayBefore = new Date();
-                        dayBefore.setDate(dayBefore.getDate() - 2);
-                        setDate(dayBefore.toISOString().split('T')[0]);
-                      }}
-                      className={`px-1.5 py-0.5 rounded text-[10px] font-semibold transition-all ${
-                        (() => {
-                          const b = new Date();
-                          b.setDate(b.getDate() - 2);
-                          return date === b.toISOString().split('T')[0];
-                        })()
-                          ? 'bg-emerald-500 text-slate-950 shadow-sm'
-                          : 'bg-slate-800 text-slate-400 hover:text-white border border-slate-700/60'
-                      }`}
-                    >
-                      Dünden Önceki Gün
-                    </button>
-                  </div>
-                </div>
-                <div className="relative">
-                  <input
-                    type="date"
-                    required
-                    value={date}
-                    onChange={e => setDate(e.target.value)}
-                    className="w-full px-3 py-2 bg-slate-800/90 border border-emerald-500/40 focus:border-emerald-400 rounded-xl text-white text-sm outline-none transition-all"
-                  />
-                  <Calendar className="w-4 h-4 absolute right-3 top-2.5 text-slate-400 pointer-events-none" />
-                </div>
               </div>
             </div>
 
-            {/* SATIR BAZLI AYRIM LİSTESİ */}
+            {/* SATIR 1: Başlık + Not İkonu : Tutar */}
+            <div className="flex items-center gap-1.5">
+              {/* Başlık */}
+              <input
+                type="text"
+                placeholder="Başlık (Örn: Market...)"
+                value={title}
+                onChange={e => handleTitleChange(e.target.value)}
+                className="flex-1 min-w-0 px-3 py-2 bg-slate-800/90 border border-slate-700 focus:border-emerald-400 rounded-xl text-xs sm:text-sm text-white placeholder-slate-500 outline-none transition-all"
+              />
+
+              {/* Not / Açıklama Pop-up İkonu */}
+              <button
+                type="button"
+                onClick={() => setIsNoteModalOpen(true)}
+                className={`p-2 rounded-xl border shrink-0 transition-all relative ${
+                  description.trim()
+                    ? 'bg-amber-500/20 border-amber-500/50 text-amber-300 hover:bg-amber-500/30'
+                    : 'bg-slate-800/90 border-slate-700 text-slate-400 hover:text-white hover:border-slate-600'
+                }`}
+                title={description.trim() ? `Not: ${description}` : 'Not / Açıklama Ekle'}
+              >
+                <StickyNote className="w-4 h-4" />
+                {description.trim() && (
+                  <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-amber-400" />
+                )}
+              </button>
+
+              <span className="text-slate-500 font-bold text-xs shrink-0">:</span>
+
+              {/* Tutar */}
+              <div className="relative w-32 sm:w-36 shrink-0">
+                <input
+                  ref={amountInputRef}
+                  type="text"
+                  inputMode="decimal"
+                  required
+                  placeholder="0.00"
+                  value={amount}
+                  onChange={e => handleAmountChange(e.target.value)}
+                  onBlur={resolveAmountFormula}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter' && isFormulaExpression(amount)) {
+                      const val = evaluateFormula(amount);
+                      if (!isNaN(val) && val > 0) {
+                        e.preventDefault();
+                        handleAmountChange(String(val));
+                      }
+                    }
+                  }}
+                  className="w-full px-2.5 py-2 pr-8 bg-slate-800/90 border border-emerald-500/40 focus:border-emerald-400 rounded-xl text-white font-bold text-right text-sm placeholder-slate-500 outline-none transition-all"
+                />
+                <span className="absolute right-2.5 top-2.5 text-[11px] text-emerald-400 font-bold pointer-events-none">TL</span>
+              </div>
+            </div>
+
+            {/* Mobil Hızlı İşlem / Formül Tuşları */}
+            <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+              {(['+', '-', '*', '/', '(', ')'] as const).map(op => (
+                <button
+                  key={op}
+                  type="button"
+                  onMouseDown={e => e.preventDefault()}
+                  onClick={() => insertOperator(amountInputRef, amount, handleAmountChange, op)}
+                  className="flex-1 min-w-[30px] py-1 rounded-lg bg-slate-800 hover:bg-slate-700 active:scale-95 border border-slate-700/80 text-emerald-300 font-bold text-xs text-center transition-all select-none shadow-sm"
+                  title={`"${op}" ekle`}
+                >
+                  {op === '*' ? '×' : op === '/' ? '÷' : op}
+                </button>
+              ))}
+              <button
+                type="button"
+                onMouseDown={e => e.preventDefault()}
+                onClick={() => {
+                  if (isFormulaExpression(amount)) {
+                    resolveAmountFormula();
+                  } else {
+                    insertOperator(amountInputRef, amount, handleAmountChange, '=');
+                  }
+                }}
+                className={`flex-1 min-w-[36px] py-1 px-2 rounded-lg font-extrabold text-xs text-center transition-all select-none shadow-sm active:scale-95 border ${
+                  isAmountFormula && !isNaN(evaluatedAmount) && evaluatedAmount > 0
+                    ? 'bg-emerald-500 text-slate-950 border-emerald-400'
+                    : 'bg-slate-800 hover:bg-slate-700 text-teal-300 border-slate-700/80'
+                }`}
+                title={isAmountFormula ? 'Formülü Hesapla' : '"=" ekle'}
+              >
+                =
+              </button>
+            </div>
+
+            {isAmountFormula && (
+              <div className="flex items-center justify-between px-2 py-0.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-[11px]">
+                <span className="text-slate-400">Formül Sonucu:</span>
+                {!isNaN(evaluatedAmount) && evaluatedAmount > 0 ? (
+                  <button
+                    type="button"
+                    onMouseDown={e => e.preventDefault()}
+                    onClick={resolveAmountFormula}
+                    className="font-bold text-emerald-300 hover:text-emerald-200 flex items-center gap-1"
+                    title="Sonucu uygula"
+                  >
+                    <span>= {formatCurrency(evaluatedAmount)}</span>
+                    <span className="text-[9px] px-1 py-0.2 rounded bg-emerald-500/20 text-emerald-300">Uygula</span>
+                  </button>
+                ) : (
+                  <span className="text-amber-400 font-medium">Hesaplanıyor...</span>
+                )}
+              </div>
+            )}
+
+            {/* SATIR 2: Tarih ve Hızlı Gün Butonları Yan Yana */}
+            <div className="flex items-center gap-1.5 pt-1 border-t border-slate-700/40">
+              <div className="relative flex-1 min-w-[130px]">
+                <input
+                  type="date"
+                  required
+                  value={date}
+                  onChange={e => setDate(e.target.value)}
+                  className="w-full px-2.5 py-1.5 bg-slate-800/90 border border-emerald-500/40 focus:border-emerald-400 rounded-xl text-white text-xs outline-none transition-all"
+                />
+                <Calendar className="w-3.5 h-3.5 absolute right-2.5 top-2 text-slate-400 pointer-events-none" />
+              </div>
+
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setDate(getTodayString())}
+                  className={`px-2 py-1.5 rounded-lg text-[11px] font-semibold transition-all ${
+                    date === getTodayString()
+                      ? 'bg-emerald-500 text-slate-950 shadow-sm'
+                      : 'bg-slate-800 text-slate-400 hover:text-white border border-slate-700/60'
+                  }`}
+                >
+                  Bugün
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const yesterday = new Date();
+                    yesterday.setDate(yesterday.getDate() - 1);
+                    setDate(yesterday.toISOString().split('T')[0]);
+                  }}
+                  className={`px-2 py-1.5 rounded-lg text-[11px] font-semibold transition-all ${
+                    (() => {
+                      const y = new Date();
+                      y.setDate(y.getDate() - 1);
+                      return date === y.toISOString().split('T')[0];
+                    })()
+                      ? 'bg-emerald-500 text-slate-950 shadow-sm'
+                      : 'bg-slate-800 text-slate-400 hover:text-white border border-slate-700/60'
+                  }`}
+                >
+                  Dün
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const dayBefore = new Date();
+                    dayBefore.setDate(dayBefore.getDate() - 2);
+                    setDate(dayBefore.toISOString().split('T')[0]);
+                  }}
+                  className={`px-2 py-1.5 rounded-lg text-[11px] font-semibold transition-all ${
+                    (() => {
+                      const b = new Date();
+                      b.setDate(b.getDate() - 2);
+                      return date === b.toISOString().split('T')[0];
+                    })()
+                      ? 'bg-emerald-500 text-slate-950 shadow-sm'
+                      : 'bg-slate-800 text-slate-400 hover:text-white border border-slate-700/60'
+                  }`}
+                >
+                  Önceki
+                </button>
+              </div>
+            </div>
+
+            {/* SATIR BAZLI AYRIM LİSTESİ (Temiz, ikon kirliliği olmadan, tasarruf rengine göre boyalı) */}
             {isSplitMode && splits.length > 0 && (
-              <div className="pt-2.5 border-t border-slate-700/60 space-y-2">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="text-[11px] font-bold text-teal-300 flex items-center gap-1.5">
-                    <Layers className="w-3.5 h-3.5 text-teal-400" />
-                    <span>Harcama Ayrımları ({splits.length} Satır)</span>
+              <div className="pt-2 border-t border-slate-700/60 space-y-1.5">
+                <div className="flex items-center justify-between text-[10px] text-slate-400 px-0.5">
+                  <span className="font-bold text-teal-300 flex items-center gap-1">
+                    <Layers className="w-3 h-3 text-teal-400" />
+                    <span>Ayrımlar ({splits.length})</span>
                   </span>
-                  <span className="text-[10px] text-slate-400">
-                    Detay ataması için satırdaki düzenle butonuna tıklayın
-                  </span>
+                  <span>Tıkla: Detay • Basılı tut / Sağ tık: Ayır & Sil</span>
                 </div>
 
-                {/* Uyarı: Ana tutar ayrımların altına düşerse veya toplam uyuşmazsa */}
+                {/* Uyarılar */}
                 {(() => {
                   const splitsSum = splits.reduce((sum, s) => sum + s.amount, 0);
                   const nonKalanSum = splits.slice(0, -1).reduce((sum, s) => sum + s.amount, 0);
@@ -1580,51 +1604,61 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
                   return null;
                 })()}
 
-                {/* Satırlar */}
-                <div className="space-y-2">
+                {/* Temiz Satır Listesi */}
+                <div className="space-y-1.5">
                   {splits.map((sp, idx) => {
                     const isKalanRow = idx === splits.length - 1;
-                    const rowLabel = isKalanRow ? 'Kalan' : `${idx + 1}. Ayrım`;
-                    const cat = categories.find(c => c.id === sp.categoryId);
-                    const lim = limits.find(l => l.id === sp.limitId);
+                    const displayTitle = sp.title.trim() || (isKalanRow ? 'Kalan' : '(başlıksız)');
+                    const necStyle = SPLIT_ROW_NECESSITY_STYLES[sp.necessity || 'Tanımsız'] || SPLIT_ROW_NECESSITY_STYLES.Tanımsız;
+                    const isActionsOpen = activeSplitActionId === sp.id;
 
                     return (
-                      <div
-                        key={sp.id}
-                        className={`p-2.5 rounded-xl border transition-all space-y-2 ${
-                          isKalanRow
-                            ? 'bg-emerald-950/25 border-emerald-500/40'
-                            : 'bg-slate-900/70 border-slate-700/80'
-                        }`}
-                      >
-                        {/* Üst Satır: Rozet + Başlık + Tutar + Aksiyonlar */}
-                        <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5">
-                          {/* Satır Etiketi */}
-                          <span
-                            className={`text-[10px] font-black px-2 py-1 rounded-lg border shrink-0 ${
-                              isKalanRow
-                                ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
-                                : 'bg-teal-500/15 text-teal-300 border-teal-500/30'
-                            }`}
+                      <div key={sp.id} className="relative select-none">
+                        <div
+                          onPointerDown={() => handleSplitPointerDown(sp.id)}
+                          onPointerUp={handleSplitPointerUpOrLeave}
+                          onPointerCancel={handleSplitPointerUpOrLeave}
+                          onPointerLeave={handleSplitPointerUpOrLeave}
+                          onContextMenu={e => {
+                            e.preventDefault();
+                            setActiveSplitActionId(prev => (prev === sp.id ? null : sp.id));
+                          }}
+                          onClick={() => {
+                            if (isSplitLongPressTriggeredRef.current) {
+                              isSplitLongPressTriggeredRef.current = false;
+                              return;
+                            }
+                            if (isActionsOpen) {
+                              setActiveSplitActionId(null);
+                              return;
+                            }
+                            setEditingSplitId(sp.id);
+                          }}
+                          className={`px-3 py-2 rounded-xl border transition-all cursor-pointer flex items-center justify-between gap-2 ${necStyle.container}`}
+                        >
+                          {/* Sol: Başlık (veya Kalan / başlıksız) */}
+                          <div className="min-w-0 flex-1 flex items-center gap-1.5">
+                            <span className={`text-xs font-bold truncate ${necStyle.title}`}>
+                              {displayTitle}
+                            </span>
+                            {sp.tags.length > 0 && (
+                              <span className="text-[10px] text-slate-400 truncate hidden sm:inline">
+                                ({sp.tags.slice(0, 2).map(t => `#${t}`).join(' ')})
+                              </span>
+                            )}
+                          </div>
+
+                          {/* Sağ: Tutar Girişi (tıklayınca modal açılmasın diye stopPropagation) */}
+                          <div
+                            className="flex items-center gap-1 shrink-0"
+                            onClick={e => e.stopPropagation()}
+                            onPointerDown={e => e.stopPropagation()}
                           >
-                            {rowLabel}
-                          </span>
-
-                          {/* Başlık Girişi */}
-                          <input
-                            type="text"
-                            placeholder={isKalanRow ? 'Kalan başlığı...' : `${idx + 1}. Ayrım (örn: Temel gıda)`}
-                            value={sp.title}
-                            onChange={e => handleRowTitleChange(idx, e.target.value)}
-                            className="flex-1 min-w-[110px] px-2.5 py-1.5 bg-slate-800/90 border border-slate-700 focus:border-teal-400 rounded-lg text-xs text-white placeholder-slate-500 outline-none"
-                          />
-
-                          {/* Tutar Girişi */}
-                          <div className="relative w-28 shrink-0">
+                            <span className="text-slate-500 text-xs font-bold">:</span>
                             <input
                               type="text"
                               inputMode="decimal"
-                              placeholder="0.00"
+                              placeholder="0"
                               autoFocus={newlyCreatedSplitId === sp.id}
                               value={sp.amountInput}
                               onChange={e => handleRowAmountChange(idx, e.target.value)}
@@ -1635,94 +1669,62 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
                                   handleRowAmountBlur(idx);
                                 }
                               }}
-                              className={`w-full px-2.5 py-1.5 pr-7 bg-slate-800 border rounded-lg text-xs font-bold text-right text-white outline-none ${
-                                isKalanRow
-                                  ? 'border-emerald-500/50 focus:border-emerald-400 text-emerald-300'
-                                  : 'border-slate-700 focus:border-teal-400'
-                              }`}
+                              className={`w-20 px-1.5 py-0.5 bg-slate-950/50 border border-slate-700/60 focus:border-teal-400 rounded-lg text-xs font-black text-right outline-none ${necStyle.amount}`}
                             />
-                            <span className="absolute right-2 top-1.5 text-[10px] text-slate-400 font-bold pointer-events-none">
-                              TL
-                            </span>
+                            <span className="text-[10px] text-slate-400 font-bold">TL</span>
                           </div>
+                        </div>
 
-                          {/* Aksiyon Butonları */}
-                          <div className="flex items-center gap-1 shrink-0">
+                        {/* Basılı Tutunca / Sağ Tıklayınca Açılan Aksiyon Barı */}
+                        {isActionsOpen && (
+                          <div
+                            onClick={e => e.stopPropagation()}
+                            className="mt-1 p-1.5 rounded-xl bg-slate-900 border border-teal-500/40 shadow-xl flex items-center justify-end gap-1.5 animate-in fade-in zoom-in-95 duration-150"
+                          >
                             <button
                               type="button"
-                              onClick={() => setEditingSplitId(sp.id)}
-                              className="p-1.5 rounded-lg bg-teal-500/15 hover:bg-teal-500/25 text-teal-300 border border-teal-500/30 transition-colors"
-                              title="Kategori, Tasarruf, Limit ve Etiket Ata"
+                              onClick={() => {
+                                setActiveSplitActionId(null);
+                                setEditingSplitId(sp.id);
+                              }}
+                              className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-teal-500/20 text-teal-300 border border-teal-500/40 hover:bg-teal-500/30 flex items-center gap-1"
                             >
-                              <SlidersHorizontal className="w-3.5 h-3.5" />
+                              <Edit3 className="w-3 h-3" />
+                              <span>Düzenle</span>
                             </button>
-
                             <button
                               type="button"
-                              onClick={() => handleSplitRow(idx)}
-                              className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700 transition-colors"
-                              title="Bu satırı tekrar ayır"
+                              onClick={() => {
+                                setActiveSplitActionId(null);
+                                handleSplitRow(idx);
+                              }}
+                              className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40 hover:bg-amber-500/30 flex items-center gap-1"
                             >
-                              <Scissors className="w-3.5 h-3.5" />
+                              <Scissors className="w-3 h-3" />
+                              <span>Kes / Ayır</span>
                             </button>
-
                             {!isKalanRow && (
                               <button
                                 type="button"
-                                onClick={() => handleDeleteSplitRow(idx)}
-                                className="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-500/20 text-slate-400 hover:text-rose-400 border border-slate-700 transition-colors"
-                                title="Bu satırı sil"
+                                onClick={() => {
+                                  setActiveSplitActionId(null);
+                                  handleDeleteSplitRow(idx);
+                                }}
+                                className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-rose-500/20 text-rose-300 border border-rose-500/40 hover:bg-rose-500/30 flex items-center gap-1"
                               >
-                                <Trash2 className="w-3.5 h-3.5" />
+                                <Trash2 className="w-3 h-3" />
+                                <span>Sil</span>
                               </button>
                             )}
+                            <button
+                              type="button"
+                              onClick={() => setActiveSplitActionId(null)}
+                              className="p-1 text-slate-400 hover:text-white"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
                           </div>
-                        </div>
-
-                        {/* Alt Özet: Atanan Kategori, Tasarruf, Limit, Etiketler */}
-                        <div className="flex items-center justify-between gap-2 flex-wrap pt-1 border-t border-slate-800/70">
-                          <div className="flex items-center gap-1.5 flex-wrap text-[10px]">
-                            {cat ? (
-                              <span
-                                className="px-1.5 py-0.2 rounded font-bold text-slate-950"
-                                style={{ backgroundColor: cat.color || '#3b82f6' }}
-                              >
-                                {cat.name}
-                              </span>
-                            ) : (
-                              <span className="px-1.5 py-0.2 rounded bg-slate-800 text-slate-400 border border-slate-700">
-                                Kategori Yok
-                              </span>
-                            )}
-
-                            {sp.necessity && sp.necessity !== 'Tanımsız' && (
-                              <span className="px-1.5 py-0.2 rounded bg-purple-500/15 text-purple-300 border border-purple-500/30 font-medium">
-                                {sp.necessity}
-                              </span>
-                            )}
-
-                            {lim && (
-                              <span className="px-1.5 py-0.2 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 font-medium">
-                                {lim.name}
-                              </span>
-                            )}
-
-                            {sp.tags.length > 0 && (
-                              <span className="text-teal-400/90 font-medium">
-                                {sp.tags.slice(0, 3).map(t => `#${t}`).join(' ')}
-                                {sp.tags.length > 3 ? ` +${sp.tags.length - 3}` : ''}
-                              </span>
-                            )}
-                          </div>
-
-                          <button
-                            type="button"
-                            onClick={() => setEditingSplitId(sp.id)}
-                            className="text-[10px] font-semibold text-teal-400 hover:text-teal-300 underline shrink-0"
-                          >
-                            Atamaları Düzenle
-                          </button>
-                        </div>
+                        )}
                       </div>
                     );
                   })}
@@ -1740,8 +1742,8 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
             <div className="flex-1 border-t border-slate-800"></div>
           </div>
 
-          {/* Necessity (Tasarruf & İhtiyaç Seviyesi) - Tekli harcamada görünür */}
-          {!isSplitMode && (
+          {/* Necessity (Tasarruf & İhtiyaç Seviyesi) - Tekli harcamada ve Fırsat HARİCİNDE görünür */}
+          {!isSplitMode && paymentType !== 'firsat' && (
           <div className="p-2.5 bg-slate-800/40 rounded-xl border border-slate-800 space-y-1.5">
             <label className="block text-xs font-medium text-slate-300 flex items-center justify-between">
               <span className="flex items-center gap-1.5 text-teal-400 font-semibold">
@@ -1767,151 +1769,6 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
                 </button>
               ))}
             </div>
-          </div>
-          )}
-
-          {/* Title & Description */}
-          <div className="space-y-2">
-            {!isSplitMode && (
-            <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1">
-                Başlık <span className="text-slate-500">(İsteğe Bağlı)</span>
-              </label>
-              <input
-                type="text"
-                placeholder="Örn: Market alışverişi, Kira, Kahve..."
-                value={title}
-                onChange={e => handleTitleChange(e.target.value)}
-                className="w-full px-3 py-1.5 bg-slate-800/80 border border-slate-700 focus:border-emerald-500 rounded-xl text-xs text-white placeholder-slate-500 outline-none"
-              />
-            </div>
-            )}
-
-            <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1">
-                Açıklama <span className="text-slate-500">(İsteğe Bağlı)</span>
-              </label>
-              <textarea
-                rows={2}
-                placeholder="Detaylar veya ek notlar..."
-                value={description}
-                onChange={e => setDescription(e.target.value)}
-                className="w-full px-3 py-1.5 bg-slate-800/80 border border-slate-700 focus:border-emerald-500 rounded-xl text-xs text-white placeholder-slate-500 outline-none resize-none"
-              />
-            </div>
-          </div>
-
-          {/* Category & Subcategory - Tekli harcamada görünür */}
-          {!isSplitMode && (
-          <div className="space-y-2">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="block text-xs font-medium text-slate-300">Kategori</label>
-                  <button
-                    type="button"
-                    onClick={() => setIsQuickAddingCat(!isQuickAddingCat)}
-                    className="text-[11px] font-semibold text-teal-400 hover:text-teal-300 flex items-center space-x-1"
-                  >
-                    <Plus className="w-3 h-3" />
-                    <span>{isQuickAddingCat ? 'Kapat' : 'Yeni Kategori'}</span>
-                  </button>
-                </div>
-                <select
-                  value={categoryId}
-                  onChange={e => {
-                    if (e.target.value === '__NEW_CAT__') {
-                      setIsQuickAddingCat(true);
-                    } else {
-                      handleCategoryChange(e.target.value);
-                    }
-                  }}
-                  className="w-full px-3 py-1.5 bg-slate-800/80 border border-slate-700 focus:border-emerald-500 rounded-xl text-xs text-white outline-none"
-                >
-                  <option value="__NEW_CAT__" className="text-teal-400 font-bold bg-slate-900">
-                    ➕ Yeni Kategori Ekle...
-                  </option>
-                  <option value="">Kategori Dışı (Genel)</option>
-                  {categories.map(cat => (
-                    <option key={cat.id} value={cat.id}>
-                      {cat.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">Alt Kategori</label>
-                <select
-                  disabled={!selectedCategory || selectedCategory.subcategories.length === 0}
-                  value={subcategoryId}
-                  onChange={e => handleSubcategoryChange(e.target.value)}
-                  className="w-full px-3 py-1.5 bg-slate-800/80 border border-slate-700 focus:border-emerald-500 rounded-xl text-xs text-white outline-none"
-                >
-                  <option value="">Seçiniz</option>
-                  {selectedCategory?.subcategories.map(sub => (
-                    <option key={sub.id} value={sub.id}>
-                      {sub.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            {/* Hızlı Kategori Ekleme Açılır Kutusu */}
-            {isQuickAddingCat && (
-              <div className="p-2.5 bg-slate-800/90 border border-teal-500/40 rounded-xl space-y-2 animate-in fade-in zoom-in-95 duration-150">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-teal-300 flex items-center gap-1">
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Hızlı Yeni Kategori Oluştur</span>
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setIsQuickAddingCat(false)}
-                    className="text-slate-400 hover:text-white"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-                <div className="flex items-center gap-2">
-                  <input
-                    type="text"
-                    placeholder="Kategori adı (örn: Hobiler, Araç...)"
-                    value={quickCatName}
-                    onChange={e => setQuickCatName(e.target.value)}
-                    onKeyDown={e => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        handleSaveQuickCat();
-                      }
-                    }}
-                    className="flex-1 px-2.5 py-1.5 bg-slate-900 border border-slate-700 focus:border-teal-400 rounded-lg text-xs text-white outline-none"
-                  />
-                  {/* Renk Seçimi */}
-                  <div className="flex items-center space-x-1 p-0.5 bg-slate-900 rounded-lg border border-slate-700">
-                    {QUICK_COLORS.slice(0, 5).map(c => (
-                      <button
-                        key={c}
-                        type="button"
-                        onClick={() => setQuickCatColor(c)}
-                        className={`w-4 h-4 rounded-full transition-transform ${
-                          quickCatColor === c ? 'scale-125 ring-2 ring-white' : 'opacity-70 hover:opacity-100'
-                        }`}
-                        style={{ backgroundColor: c }}
-                      />
-                    ))}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleSaveQuickCat()}
-                    className="px-3 py-1.5 bg-teal-500 hover:bg-teal-400 text-slate-950 font-bold text-xs rounded-lg transition-colors whitespace-nowrap"
-                  >
-                    Ekle
-                  </button>
-                </div>
-              </div>
-            )}
           </div>
           )}
 
@@ -2219,21 +2076,80 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
             item={editingItem}
             rowLabel={rowLabel}
             isRemainingRow={isRemainingRow}
-            categories={categories}
+            isOpportunity={paymentType === 'firsat'}
             limits={limits}
             tagParents={tagParents}
             allKnownTags={allKnownTags}
             recentTags={recentTags}
             topTags={topTags}
             onClose={() => setEditingSplitId(null)}
-            onSave={(updated) => {
+            onSave={(updated, newAmountStr) => {
               if (editingItem) {
                 handleSaveSplitItem(editingItem.id, updated);
+                if (newAmountStr !== undefined && newAmountStr !== editingItem.amountInput) {
+                  handleRowAmountChange(editingIdx, newAmountStr);
+                }
               }
             }}
           />
         );
       })()}
+
+      {/* Not / Açıklama Pop-up Penceresi */}
+      {isNoteModalOpen && createPortal(
+        <div
+          className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md animate-in fade-in duration-150"
+          onClick={() => setIsNoteModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-md bg-slate-900 border border-amber-500/40 rounded-2xl shadow-2xl overflow-hidden animate-in zoom-in-95 duration-150"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="p-3.5 border-b border-slate-800 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <StickyNote className="w-4 h-4 text-amber-400" />
+                <h3 className="text-sm font-bold text-white">Harcama Notu / Açıklama</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsNoteModalOpen(false)}
+                className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-4">
+              <textarea
+                rows={4}
+                autoFocus
+                placeholder="Detaylar, fiş notu veya ek açıklamalar..."
+                value={description}
+                onChange={e => setDescription(e.target.value)}
+                className="w-full px-3 py-2 bg-slate-800/90 border border-slate-700 focus:border-amber-400 rounded-xl text-xs text-white placeholder-slate-500 outline-none resize-none"
+              />
+            </div>
+            <div className="p-3 border-t border-slate-800 bg-slate-900/90 flex items-center justify-end gap-2">
+              {description.trim() && (
+                <button
+                  type="button"
+                  onClick={() => setDescription('')}
+                  className="px-3 py-1.5 rounded-xl text-xs text-rose-400 hover:bg-rose-500/10"
+                >
+                  Temizle
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setIsNoteModalOpen(false)}
+                className="px-4 py-1.5 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 transition-colors"
+              >
+                Tamam
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
     </div>
   );
 };

@@ -10,7 +10,6 @@ import { CalendarView } from './components/CalendarView';
 import { MonthlySummaryView } from './components/MonthlySummaryView';
 import { UpcomingPaymentsView } from './components/UpcomingPaymentsView';
 import { TagQueryView } from './components/TagQueryView';
-import { CategoryManagerView } from './components/CategoryManagerView';
 import { SavingsView } from './components/SavingsView';
 import { AccountsView } from './components/AccountsView';
 import { LimitsView } from './components/LimitsView';
@@ -73,15 +72,6 @@ export function AppContent() {
       case 'tag_query':
         return (
           <TagQueryView
-            periodFilter={statusPeriodFilter}
-            onPeriodFilterChange={setStatusPeriodFilter}
-            showTheoretical={showTheoreticalInStatus}
-            onToggleTheoretical={toggleTheoreticalInStatus}
-          />
-        );
-      case 'categories':
-        return (
-          <CategoryManagerView
             periodFilter={statusPeriodFilter}
             onPeriodFilterChange={setStatusPeriodFilter}
             showTheoretical={showTheoreticalInStatus}

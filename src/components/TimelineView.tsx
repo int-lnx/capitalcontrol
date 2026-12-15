@@ -4,7 +4,6 @@ import { formatCurrency, formatDateFormatted, getTodayString } from '../utils/fo
 import {
   Search,
   Calendar,
-  Filter,
   Clock,
   AlertCircle,
   CheckCircle,
@@ -71,7 +70,6 @@ const NECESSITY_BORDER_STYLES: Record<string, { border: string; bg: string; text
 export const TimelineView: React.FC = () => {
   const {
     expenses,
-    categories,
     accounts,
     limits,
     setEditingExpense,
@@ -80,7 +78,6 @@ export const TimelineView: React.FC = () => {
     bulkDeleteExpenses,
   } = useExpenses();
   const [searchTerm, setSearchTerm] = useState('');
-  const [selectedCategoryFilter, setSelectedCategoryFilter] = useState('');
   
   // Selection state for log entries
   const [selectedExpenseIds, setSelectedExpenseIds] = useState<Set<string>>(new Set());
@@ -137,10 +134,9 @@ export const TimelineView: React.FC = () => {
       (exp.tags || []).some(t => t.toLowerCase().includes(searchTerm.toLowerCase())) ||
       exp.amount.toString().includes(searchTerm);
 
-    const matchesCategory = selectedCategoryFilter ? exp.categoryId === selectedCategoryFilter : true;
     const matchesMonth = selectedMonthFilter !== 'all' ? exp.date.startsWith(selectedMonthFilter) : true;
 
-    return matchesSearch && matchesCategory && matchesMonth;
+    return matchesSearch && matchesMonth;
   });
 
   // Dynamic calculations:
@@ -259,8 +255,6 @@ export const TimelineView: React.FC = () => {
   };
 
   const renderExpenseCard = (expense: (typeof expenses)[0]) => {
-    const category = categories.find(c => c.id === expense.categoryId);
-    const subcategory = category?.subcategories.find(s => s.id === expense.subcategoryId);
     const account = accounts.find(a => a.id === expense.accountId);
     const limit = limits.find(l => l.id === expense.limitId);
     const rawLvl = (expense.necessity || 'Tanımsız') as string;
@@ -293,29 +287,16 @@ export const TimelineView: React.FC = () => {
           {/* Top Row: Category (Left), Middle Info, Amount & Installment (Right) */}
           <div className="flex items-start justify-between gap-2">
             
-            {/* 1. LEFT: Compact Category Pill + Necessity badge stacked */}
-            <div className="flex flex-col items-start gap-1 flex-shrink-0 w-20 sm:w-24">
-              {category ? (
-                <div
-                  className="px-2 py-0.5 rounded-md text-slate-950 font-bold text-[10px] sm:text-[11px] max-w-full truncate shadow-sm"
-                  style={{ backgroundColor: category.color || '#3b82f6' }}
-                  title={`${category.name}${subcategory ? ` / ${subcategory.name}` : ''}`}
-                >
-                  {category.name}
-                </div>
-              ) : (
-                <span className="text-[10px] font-medium px-1.5 py-0.5 rounded-md bg-slate-800 text-slate-400 border border-slate-700/80">
-                  Kategori Dışı
+            {/* 1. LEFT: Necessity badge */}
+            {expense.paymentType !== 'firsat' && !expense.isOpportunity && (
+              <div className="flex flex-col items-start gap-1 flex-shrink-0">
+                <span className={`text-[9px] font-semibold px-1.5 py-0.5 rounded border bg-slate-900/60 ${styleInfo.text} border-current/30 truncate`}>
+                  {styleInfo.label}
                 </span>
-              )}
+              </div>
+            )}
 
-              {/* Necessity Under Category */}
-              <span className={`text-[9px] font-semibold px-1.5 py-0.2 rounded border bg-slate-900/60 ${styleInfo.text} border-current/30 truncate max-w-full`}>
-                {styleInfo.label}
-              </span>
-            </div>
-
-            {/* 2. MIDDLE: Title, Description, Account & Subcategory */}
+            {/* 2. MIDDLE: Title, Description, Account & Limit */}
             <div className="flex-1 min-w-0 space-y-0.5 px-1">
               <div className="flex items-center space-x-1.5 flex-wrap">
                 <h4 className="font-semibold text-slate-100 text-xs sm:text-sm truncate">
@@ -324,11 +305,6 @@ export const TimelineView: React.FC = () => {
                 {expense.splitBatchId && (
                   <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">
                     {expense.splitTitle || (expense.splitOriginalTotal ? `Ayrım (${formatCurrency(expense.splitOriginalTotal)})` : 'Ayrım')}
-                  </span>
-                )}
-                {subcategory && (
-                  <span className="text-[9px] text-slate-400 font-medium hidden sm:inline">
-                    ({subcategory.name})
                   </span>
                 )}
                 {account ? (
@@ -439,23 +415,6 @@ export const TimelineView: React.FC = () => {
           </span>
         </button>
 
-        {/* Category Dropdown with Clean Filter Icon - Constrained width & truncate to prevent overflow */}
-        <div className="flex items-center space-x-1 bg-slate-800/90 border border-slate-700/80 px-1.5 py-1.5 rounded-lg shrink-0 max-w-[90px] sm:max-w-[130px]">
-          <Filter className="w-3.5 h-3.5 text-teal-400 shrink-0" />
-          <select
-            value={selectedCategoryFilter}
-            onChange={e => setSelectedCategoryFilter(e.target.value)}
-            className="bg-transparent text-xs text-slate-200 outline-none cursor-pointer w-full truncate"
-          >
-            <option value="" className="bg-slate-900 text-slate-200">Kategori</option>
-            {categories.map(c => (
-              <option key={c.id} value={c.id} className="bg-slate-900 text-slate-200">
-                {c.name}
-              </option>
-            ))}
-          </select>
-        </div>
-
       </div>
 
       {/* Summary Cards - Dynamically reflects either displayed results (filter/search) or selected logs */}
@@ -472,7 +431,7 @@ export const TimelineView: React.FC = () => {
                 {isSelectionActive
                   ? `Seçili Toplam (${selectedExpenseIds.size})`
                   : (selectedMonthFilter === 'all'
-                      ? (searchTerm || selectedCategoryFilter ? 'Filtrelenen Toplam' : 'Tüm Dönemler')
+                      ? (searchTerm ? 'Filtrelenen Toplam' : 'Tüm Dönemler')
                       : `${formatMonthName(selectedMonthFilter)} Toplamı`)}
               </p>
               {isSelectionActive && (
@@ -544,8 +503,6 @@ export const TimelineView: React.FC = () => {
 
           <div className="space-y-2">
             {pendingApprovalExpenses.map(item => {
-              const category = categories.find(c => c.id === item.categoryId);
-              const subcategory = category?.subcategories.find(s => s.id === item.subcategoryId);
               const account = accounts.find(a => a.id === item.accountId);
 
               return (
@@ -558,19 +515,6 @@ export const TimelineView: React.FC = () => {
                       <span className="font-bold text-xs sm:text-sm text-slate-100">
                         {item.title || 'Başlıksız Harcama'}
                       </span>
-                      {category && (
-                        <span
-                          className="px-1.5 py-0.2 rounded text-[10px] font-bold text-slate-950"
-                          style={{ backgroundColor: category.color || '#3b82f6' }}
-                        >
-                          {category.name}
-                        </span>
-                      )}
-                      {subcategory && (
-                        <span className="text-[10px] text-slate-400 font-medium">
-                          ({subcategory.name})
-                        </span>
-                      )}
                       {account && (
                         <span className="text-[10px] font-medium px-1.5 py-0.2 rounded bg-blue-500/15 text-blue-300 border border-blue-500/30">
                           {account.name}

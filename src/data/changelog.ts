@@ -7,6 +7,17 @@ export interface RevisionNote {
 
 export const REVISION_HISTORY: RevisionNote[] = [
   {
+    version: '2.12',
+    date: 'Aralık 2026',
+    title: 'Kompakt Harcama Formu, Sade Ayrım Satırları ve Etiket Odaklı Yapı',
+    highlights: [
+      'Harcama formunda Başlık + Not ikonu (pop-up) : Tutar tek satıra, Tarih ve hızlı gün butonları tek satıra alındı.',
+      'Ayrım satırları ikonsuz, sade (Başlık: Tutar) ve tasarruf seviyesine göre renkli (örn. İsraf kırmızı) hale getirildi; basılı tutunca/sağ tıklayınca Kes-Ayır ve Sil aksiyonları açılır.',
+      'Fırsat log türünde Tasarruf / İhtiyaç Seviyesi alanı gizlendi.',
+      'Kategori özelliği uygulamadan kaldırılarak tamamen Etiket odaklı yapıya geçildi.'
+    ],
+  },
+  {
     version: '2.11',
     date: 'Aralık 2026',
     title: 'Yenilenmiş Satır Bazlı Harcama Ayırma ve Pop-up Atama',

@@ -10,8 +10,8 @@ import {
   TrendingUp,
   Coins,
 } from 'lucide-react';
-import type { Category, ExpenseLimit, NecessityLevel } from '../types';
-import { formatCurrency } from '../utils/formatters';
+import type { ExpenseLimit, NecessityLevel } from '../types';
+import { formatCurrency, evaluateFormula, isFormulaExpression } from '../utils/formatters';
 import { withParentTags, type TagParentsMap } from '../utils/tagHierarchy';
 import { TagChips } from './TagChips';
 
@@ -44,14 +44,14 @@ interface SplitItemModalProps {
   item: SplitItemData | null;
   rowLabel: string;
   isRemainingRow: boolean;
-  categories: Category[];
+  isOpportunity?: boolean;
   limits: ExpenseLimit[];
   tagParents: TagParentsMap;
   allKnownTags: string[];
   recentTags: string[];
   topTags: string[];
   onClose: () => void;
-  onSave: (updated: Partial<SplitItemData>) => void;
+  onSave: (updated: Partial<SplitItemData>, newAmountStr?: string) => void;
 }
 
 export const SplitItemModal: React.FC<SplitItemModalProps> = ({
@@ -59,7 +59,7 @@ export const SplitItemModal: React.FC<SplitItemModalProps> = ({
   item,
   rowLabel,
   isRemainingRow,
-  categories,
+  isOpportunity = false,
   limits,
   tagParents,
   allKnownTags,
@@ -69,8 +69,7 @@ export const SplitItemModal: React.FC<SplitItemModalProps> = ({
   onSave,
 }) => {
   const [title, setTitle] = useState('');
-  const [categoryId, setCategoryId] = useState('');
-  const [subcategoryId, setSubcategoryId] = useState('');
+  const [amountInput, setAmountInput] = useState('');
   const [necessity, setNecessity] = useState<NecessityLevel>('Tanımsız');
   const [limitId, setLimitId] = useState('');
   const [tags, setTags] = useState<string[]>([]);
@@ -79,16 +78,13 @@ export const SplitItemModal: React.FC<SplitItemModalProps> = ({
   useEffect(() => {
     if (isOpen && item) {
       setTitle(item.title || '');
-      setCategoryId(item.categoryId || '');
-      setSubcategoryId(item.subcategoryId || '');
+      setAmountInput(item.amountInput || (item.amount > 0 ? String(item.amount) : ''));
       setNecessity(item.necessity || 'Tanımsız');
       setLimitId(item.limitId || '');
       setTags([...(item.tags || [])]);
       setTagInput('');
     }
   }, [isOpen, item]);
-
-  const selectedCategory = categories.find(c => c.id === categoryId);
 
   const matchingSuggestions = useMemo(() => {
     const query = tagInput.trim().toLowerCase().replace(/^#/, '');
@@ -117,19 +113,31 @@ export const SplitItemModal: React.FC<SplitItemModalProps> = ({
   };
 
   const handleApply = () => {
-    onSave({
-      title: title.trim(),
-      name: title.trim() || rowLabel,
-      categoryId,
-      subcategoryId,
-      necessity,
-      limitId,
-      tags,
-    });
+    let resolvedAmountStr = amountInput;
+    if (isFormulaExpression(amountInput)) {
+      const val = evaluateFormula(amountInput);
+      if (!isNaN(val) && val >= 0) {
+        resolvedAmountStr = String(val);
+      }
+    }
+
+    onSave(
+      {
+        title: title.trim(),
+        name: title.trim() || rowLabel,
+        necessity: isOpportunity ? 'Tanımsız' : necessity,
+        limitId,
+        tags,
+      },
+      resolvedAmountStr
+    );
     onClose();
   };
 
   if (!isOpen || !item) return null;
+
+  const previewAmount = evaluateFormula(amountInput);
+  const displayAmount = !isNaN(previewAmount) && previewAmount >= 0 ? previewAmount : item.amount;
 
   return createPortal(
     <div
@@ -153,14 +161,14 @@ export const SplitItemModal: React.FC<SplitItemModalProps> = ({
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <h3 className="text-sm sm:text-base font-bold text-white truncate">
-                  {rowLabel} Atamaları
+                  {title.trim() || (isRemainingRow ? 'Kalan' : 'Ayrım Detayları')}
                 </h3>
                 <span className="text-xs font-black px-2 py-0.5 rounded-lg bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 shrink-0">
-                  {formatCurrency(item.amount)}
+                  {formatCurrency(displayAmount)}
                 </span>
               </div>
               <p className="text-[11px] text-slate-400 truncate">
-                Bu ayrım için kategori, tasarruf seviyesi, limit ve etiketleri belirleyin
+                Tutar, tasarruf seviyesi, limit ve etiket atamalarını belirleyin
               </p>
             </div>
           </div>
@@ -175,85 +183,69 @@ export const SplitItemModal: React.FC<SplitItemModalProps> = ({
 
         {/* Body */}
         <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3.5">
-          {/* Başlık */}
-          <div>
-            <label className="block text-xs font-medium text-slate-300 mb-1">
-              Ayrım Başlığı
-            </label>
-            <input
-              type="text"
-              placeholder={isRemainingRow ? 'Örn: Kalan, Genel Market...' : 'Örn: Temel gıda, Banyo ürünleri...'}
-              value={title}
-              onChange={e => setTitle(e.target.value)}
-              className="w-full px-3 py-2 bg-slate-800/90 border border-slate-700 focus:border-teal-400 rounded-xl text-xs text-white placeholder-slate-500 outline-none"
-            />
-          </div>
+          {/* Başlık ve Tutar Yan Yana */}
+          <div className="grid grid-cols-12 gap-2">
+            <div className="col-span-7">
+              <label className="block text-xs font-medium text-slate-300 mb-1">
+                Başlık
+              </label>
+              <input
+                type="text"
+                placeholder={isRemainingRow ? 'Kalan' : 'Örn: Temel gıda...'}
+                value={title}
+                onChange={e => setTitle(e.target.value)}
+                className="w-full px-3 py-2 bg-slate-800/90 border border-slate-700 focus:border-teal-400 rounded-xl text-xs text-white placeholder-slate-500 outline-none"
+              />
+            </div>
 
-          {/* Tasarruf / İhtiyaç Seviyesi */}
-          <div className="p-2.5 bg-slate-800/40 rounded-xl border border-slate-800 space-y-1.5">
-            <label className="block text-xs font-medium text-slate-300 flex items-center justify-between">
-              <span className="flex items-center gap-1.5 text-teal-400 font-semibold">
-                <Sparkles className="w-3.5 h-3.5" />
-                Tasarruf / İhtiyaç Seviyesi
-              </span>
-            </label>
-            <div className="grid grid-cols-3 gap-1.5">
-              {NECESSITY_OPTIONS.map(opt => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => setNecessity(opt.id)}
-                  className={`p-1.5 rounded-lg border text-left transition-all ${
-                    necessity === opt.id
-                      ? `bg-gradient-to-br ${opt.color} shadow-sm border-teal-400/80 font-bold`
-                      : 'bg-slate-800/70 border-slate-700/60 text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  <div className="text-[11px] leading-tight">{opt.label}</div>
-                  <div className="text-[9px] opacity-70 truncate mt-0.5">{opt.desc}</div>
-                </button>
-              ))}
+            <div className="col-span-5">
+              <label className="block text-xs font-medium text-emerald-400 mb-1">
+                Tutar (TL)
+              </label>
+              <div className="relative">
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  placeholder="0.00"
+                  value={amountInput}
+                  onChange={e => setAmountInput(e.target.value)}
+                  className="w-full px-3 py-2 pr-8 bg-slate-800/90 border border-emerald-500/40 focus:border-emerald-400 rounded-xl text-xs font-bold text-right text-white outline-none"
+                />
+                <span className="absolute right-2.5 top-2 text-[11px] text-emerald-400 font-bold pointer-events-none">
+                  TL
+                </span>
+              </div>
             </div>
           </div>
 
-          {/* Kategori & Alt Kategori */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1">Kategori</label>
-              <select
-                value={categoryId}
-                onChange={e => {
-                  setCategoryId(e.target.value);
-                  setSubcategoryId('');
-                }}
-                className="w-full px-3 py-1.5 bg-slate-800/90 border border-slate-700 focus:border-teal-400 rounded-xl text-xs text-white outline-none"
-              >
-                <option value="">Kategori Dışı (Genel)</option>
-                {categories.map(cat => (
-                  <option key={cat.id} value={cat.id}>
-                    {cat.name}
-                  </option>
+          {/* Tasarruf / İhtiyaç Seviyesi (Fırsat türünde sorulmaz) */}
+          {!isOpportunity && (
+            <div className="p-2.5 bg-slate-800/40 rounded-xl border border-slate-800 space-y-1.5">
+              <label className="block text-xs font-medium text-slate-300 flex items-center justify-between">
+                <span className="flex items-center gap-1.5 text-teal-400 font-semibold">
+                  <Sparkles className="w-3.5 h-3.5" />
+                  Tasarruf / İhtiyaç Seviyesi
+                </span>
+              </label>
+              <div className="grid grid-cols-3 gap-1.5">
+                {NECESSITY_OPTIONS.map(opt => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setNecessity(opt.id)}
+                    className={`p-1.5 rounded-lg border text-left transition-all ${
+                      necessity === opt.id
+                        ? `bg-gradient-to-br ${opt.color} shadow-sm border-teal-400/80 font-bold`
+                        : 'bg-slate-800/70 border-slate-700/60 text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <div className="text-[11px] leading-tight">{opt.label}</div>
+                    <div className="text-[9px] opacity-70 truncate mt-0.5">{opt.desc}</div>
+                  </button>
                 ))}
-              </select>
+              </div>
             </div>
-
-            <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1">Alt Kategori</label>
-              <select
-                disabled={!selectedCategory || selectedCategory.subcategories.length === 0}
-                value={subcategoryId}
-                onChange={e => setSubcategoryId(e.target.value)}
-                className="w-full px-3 py-1.5 bg-slate-800/90 border border-slate-700 focus:border-teal-400 rounded-xl text-xs text-white outline-none disabled:opacity-50"
-              >
-                <option value="">Seçiniz</option>
-                {selectedCategory?.subcategories.map(sub => (
-                  <option key={sub.id} value={sub.id}>
-                    {sub.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
+          )}
 
           {/* Bütçe Limiti Eşle */}
           <div>

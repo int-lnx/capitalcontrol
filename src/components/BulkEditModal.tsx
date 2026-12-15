@@ -9,7 +9,6 @@ import {
   ShieldAlert,
   Sparkles,
   CreditCard,
-  Folder,
   Calendar,
   Plus,
   Layers,
@@ -39,7 +38,6 @@ export const BulkEditModal: React.FC<BulkEditModalProps> = ({
   onSuccess,
 }) => {
   const {
-    categories,
     accounts,
     limits,
     expenses,
@@ -48,10 +46,6 @@ export const BulkEditModal: React.FC<BulkEditModalProps> = ({
   } = useExpenses();
 
   // Field toggles
-  const [applyCategory, setApplyCategory] = useState(false);
-  const [selectedCategoryId, setSelectedCategoryId] = useState('');
-  const [selectedSubcategoryId, setSelectedSubcategoryId] = useState('');
-
   const [applyTags, setApplyTags] = useState(false);
   const [tagMode, setTagMode] = useState<'add' | 'replace' | 'remove'>('add');
   const [tagsToApply, setTagsToApply] = useState<string[]>([]);
@@ -68,10 +62,6 @@ export const BulkEditModal: React.FC<BulkEditModalProps> = ({
 
   const [applyDate, setApplyDate] = useState(false);
   const [selectedDate, setSelectedDate] = useState(new Date().toISOString().split('T')[0]);
-
-  // Derived selected category's subcategories
-  const currentCategory = categories.find(c => c.id === selectedCategoryId);
-  const subcategories = currentCategory?.subcategories || [];
 
   // Known tags for autocomplete
   const allKnownTags = useMemo(() => {
@@ -113,7 +103,6 @@ export const BulkEditModal: React.FC<BulkEditModalProps> = ({
     e.preventDefault();
 
     const hasAnyChange =
-      applyCategory ||
       applyTags ||
       applyLimit ||
       applyNecessity ||
@@ -130,19 +119,9 @@ export const BulkEditModal: React.FC<BulkEditModalProps> = ({
       return;
     }
 
-    if (applyCategory && !selectedCategoryId) {
-      alert('Lütfen uygulanacak bir kategori seçiniz.');
-      return;
-    }
-
     // Perform bulk update
     bulkUpdateExpenses(selectedExpenseIds, (exp) => {
       const patch: Partial<typeof exp> = {};
-
-      if (applyCategory) {
-        patch.categoryId = selectedCategoryId;
-        patch.subcategoryId = selectedSubcategoryId || undefined;
-      }
 
       if (applyTags && tagsToApply.length > 0) {
         const current = exp.tags || [];
@@ -224,67 +203,7 @@ export const BulkEditModal: React.FC<BulkEditModalProps> = ({
             </span>
           </div>
 
-          {/* 1. KATEGORİ SEÇİMİ */}
-          <div className={`p-3.5 rounded-2xl border transition-all ${
-            applyCategory ? 'bg-slate-800/70 border-teal-500/60 shadow-sm' : 'bg-slate-800/30 border-slate-800'
-          }`}>
-            <label className="flex items-center space-x-2.5 cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={applyCategory}
-                onChange={e => setApplyCategory(e.target.checked)}
-                className="w-4 h-4 rounded text-teal-500 bg-slate-900 border-slate-700 focus:ring-teal-400"
-              />
-              <span className="text-xs font-bold text-slate-200 flex items-center space-x-1.5">
-                <Folder className="w-3.5 h-3.5 text-teal-400" />
-                <span>Kategoriyi Güncelle</span>
-              </span>
-            </label>
-
-            {applyCategory && (
-              <div className="mt-3 pt-3 border-t border-slate-700/60 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <div>
-                  <label className="block text-[11px] font-medium text-slate-400 mb-1">Yeni Kategori</label>
-                  <select
-                    value={selectedCategoryId}
-                    onChange={e => {
-                      setSelectedCategoryId(e.target.value);
-                      setSelectedSubcategoryId('');
-                    }}
-                    className="w-full px-3 py-1.5 bg-slate-900/90 border border-slate-700 focus:border-teal-400 rounded-xl text-xs text-white outline-none"
-                    required={applyCategory}
-                  >
-                    <option value="">Kategori Seçiniz...</option>
-                    {categories.map(cat => (
-                      <option key={cat.id} value={cat.id}>
-                        {cat.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                {subcategories.length > 0 && (
-                  <div>
-                    <label className="block text-[11px] font-medium text-slate-400 mb-1">Alt Kategori (İsteğe Bağlı)</label>
-                    <select
-                      value={selectedSubcategoryId}
-                      onChange={e => setSelectedSubcategoryId(e.target.value)}
-                      className="w-full px-3 py-1.5 bg-slate-900/90 border border-slate-700 focus:border-teal-400 rounded-xl text-xs text-white outline-none"
-                    >
-                      <option value="">Alt Kategori Yok</option>
-                      {subcategories.map(sub => (
-                        <option key={sub.id} value={sub.id}>
-                          {sub.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-
-          {/* 2. ETİKETLER */}
+          {/* 1. ETİKETLER */}
           <div className={`p-3.5 rounded-2xl border transition-all ${
             applyTags ? 'bg-slate-800/70 border-teal-500/60 shadow-sm' : 'bg-slate-800/30 border-slate-800'
           }`}>
