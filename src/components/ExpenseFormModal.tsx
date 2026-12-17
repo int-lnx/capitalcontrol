@@ -118,8 +118,12 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
   const splitLongPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isSplitLongPressTriggeredRef = useRef<boolean>(false);
 
-  // Input ref for mobile operator bar
+  // Input refs & focused amount target for dynamic keyboard-accessory operator bar
   const amountInputRef = useRef<HTMLInputElement>(null);
+  const splitInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  const [focusedAmountTarget, setFocusedAmountTarget] = useState<
+    { type: 'main' } | { type: 'split'; splitId: string } | null
+  >(null);
 
   const insertOperator = (
     inputRef: React.RefObject<HTMLInputElement | null>,
@@ -406,7 +410,6 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
 
   const evaluatedAmount = evaluateFormula(amount);
   const rawNumber = !isNaN(evaluatedAmount) ? evaluatedAmount : 0;
-  const isAmountFormula = isFormulaExpression(amount);
   // If user entered total amount, calculate installment amount; if entered installment, calculate total
   const calculatedTotal = paymentType === 'taksitli' && !isAmountTotal
     ? rawNumber * (installmentCount || 1)
@@ -511,43 +514,30 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
     setNewlyCreatedSplitId(firstRowId);
   };
 
-  // Split any row (either Kalan or a non-Kalan row)
-  const handleSplitRow = (rowIndex: number) => {
-    const sourceRow = splits[rowIndex];
-    if (!sourceRow) return;
+  // Add a new split row from the passive "+ Yeni ayrım ekle" row (deducts from Kalan)
+  const handleAddSplitFromPassive = () => {
+    const kalanIdx = splits.length - 1;
+    const kalanRow = splits[kalanIdx];
+    if (!kalanRow) return;
 
-    if (sourceRow.amount <= 0) {
-      alert('Bu satırı bölmek için önce geçerli bir tutar giriniz.');
-      return;
-    }
-
-    const isKalanRow = rowIndex === splits.length - 1;
     const newId = `split-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-
     const newRow: SplitItemData = {
       id: newId,
-      name: isKalanRow ? `${splits.length}. Ayrım` : `${sourceRow.title || `${rowIndex + 1}. Ayrım`} (Alt)`,
+      name: `${splits.length}. Ayrım`,
       title: '',
       amount: 0,
       amountInput: '',
-      categoryId: sourceRow.categoryId,
-      subcategoryId: sourceRow.subcategoryId,
-      necessity: sourceRow.necessity,
-      limitId: sourceRow.limitId,
-      tags: [...sourceRow.tags],
-      // If splitting a non-Kalan row, deduct from that source row so main total stays constant
-      deductFromId: isKalanRow ? undefined : sourceRow.id,
+      categoryId: kalanRow.categoryId,
+      subcategoryId: kalanRow.subcategoryId,
+      necessity: kalanRow.necessity,
+      limitId: kalanRow.limitId,
+      tags: [...kalanRow.tags],
     };
 
     setSplits(prev => {
       const next = [...prev];
-      if (isKalanRow) {
-        // Insert right above Kalan so Kalan stays at the bottom and auto-recalculates
-        next.splice(rowIndex, 0, newRow);
-      } else {
-        // Insert right underneath the row being split
-        next.splice(rowIndex + 1, 0, newRow);
-      }
+      // Insert right before Kalan so Kalan stays as the last active row
+      next.splice(kalanIdx, 0, newRow);
       return next;
     });
 
@@ -1353,80 +1343,84 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
             </div>
           )}
 
-          {/* 1. SATIR: Harcama Başlığı + Not İkonu : Tutar & 2. SATIR: Tarih + Hızlı Günler */}
+          {/* ANA HARCAMA: 1. Başlık+Not, 2. Tutar, 3. Tarih+Günler */}
           <div className="p-3 bg-slate-800/40 rounded-2xl border border-slate-700/60 shadow-sm space-y-2.5">
-            {/* Üst Bilgi & Ayır Butonu */}
-            <div className="flex items-center justify-between">
-              <label className="text-[11px] font-semibold text-emerald-400">
-                {paymentType === 'firsat'
-                  ? 'Kaçan Fırsat Başlığı & Tutarı'
-                  : (paymentType === 'taksitli' && !isAmountTotal ? 'Başlık & Taksit Tutarı' : 'Harcama Başlığı & Tutarı')} <span className="text-rose-400">*</span>
-              </label>
-              <div className="flex items-center gap-1">
-                {isSplitMode ? (
-                  <button
-                    type="button"
-                    onClick={handleCancelSplitMode}
-                    className="px-2 py-0.5 rounded-lg text-[10px] font-bold text-rose-400 bg-rose-500/15 border border-rose-500/30 hover:bg-rose-500/25 transition-all shadow-sm"
-                    title="Ayrımı İptal Et"
-                  >
-                    Ayrımı Kaldır
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={handleStartSplitMode}
-                    className="px-2 py-0.5 rounded-lg text-[10px] font-bold flex items-center gap-1 transition-all shadow-sm bg-teal-500/20 text-teal-300 border border-teal-500/40 hover:bg-teal-500/30"
-                    title="Harcamayı birden fazla satıra ayır"
-                  >
-                    <Scissors className="w-3 h-3" />
-                    <span>Ayır</span>
-                  </button>
-                )}
+            {/* SATIR 1: Başlık + Not/Açıklama İkonu */}
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-[11px] font-semibold text-slate-300">
+                  Harcama Başlığı
+                </label>
+                <div className="flex items-center gap-1">
+                  {isSplitMode ? (
+                    <button
+                      type="button"
+                      onClick={handleCancelSplitMode}
+                      className="px-2 py-0.5 rounded-lg text-[10px] font-bold text-rose-400 bg-rose-500/15 border border-rose-500/30 hover:bg-rose-500/25 transition-all shadow-sm"
+                      title="Ayrımı İptal Et"
+                    >
+                      Ayrımı Kaldır
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={handleStartSplitMode}
+                      className="px-2 py-0.5 rounded-lg text-[10px] font-bold flex items-center gap-1 transition-all shadow-sm bg-teal-500/20 text-teal-300 border border-teal-500/40 hover:bg-teal-500/30"
+                      title="Harcamayı birden fazla satıra ayır"
+                    >
+                      <Scissors className="w-3 h-3" />
+                      <span>Ayır</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="text"
+                  placeholder="Başlık (Örn: Market alışverişi, Kira...)"
+                  value={title}
+                  onChange={e => handleTitleChange(e.target.value)}
+                  className="flex-1 min-w-0 px-3 py-2 bg-slate-800/90 border border-slate-700 focus:border-emerald-400 rounded-xl text-xs sm:text-sm text-white placeholder-slate-500 outline-none transition-all"
+                />
+                <button
+                  type="button"
+                  onClick={() => setIsNoteModalOpen(true)}
+                  className={`p-2 rounded-xl border shrink-0 transition-all relative ${
+                    description.trim()
+                      ? 'bg-amber-500/20 border-amber-500/50 text-amber-300 hover:bg-amber-500/30'
+                      : 'bg-slate-800/90 border-slate-700 text-slate-400 hover:text-white hover:border-slate-600'
+                  }`}
+                  title={description.trim() ? `Not: ${description}` : 'Not / Açıklama Ekle'}
+                >
+                  <StickyNote className="w-4 h-4" />
+                  {description.trim() && (
+                    <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-amber-400" />
+                  )}
+                </button>
               </div>
             </div>
 
-            {/* SATIR 1: Başlık + Not İkonu : Tutar */}
-            <div className="flex items-center gap-1.5">
-              {/* Başlık */}
-              <input
-                type="text"
-                placeholder="Başlık (Örn: Market...)"
-                value={title}
-                onChange={e => handleTitleChange(e.target.value)}
-                className="flex-1 min-w-0 px-3 py-2 bg-slate-800/90 border border-slate-700 focus:border-emerald-400 rounded-xl text-xs sm:text-sm text-white placeholder-slate-500 outline-none transition-all"
-              />
-
-              {/* Not / Açıklama Pop-up İkonu */}
-              <button
-                type="button"
-                onClick={() => setIsNoteModalOpen(true)}
-                className={`p-2 rounded-xl border shrink-0 transition-all relative ${
-                  description.trim()
-                    ? 'bg-amber-500/20 border-amber-500/50 text-amber-300 hover:bg-amber-500/30'
-                    : 'bg-slate-800/90 border-slate-700 text-slate-400 hover:text-white hover:border-slate-600'
-                }`}
-                title={description.trim() ? `Not: ${description}` : 'Not / Açıklama Ekle'}
-              >
-                <StickyNote className="w-4 h-4" />
-                {description.trim() && (
-                  <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-amber-400" />
-                )}
-              </button>
-
-              <span className="text-slate-500 font-bold text-xs shrink-0">:</span>
-
-              {/* Tutar */}
-              <div className="relative w-32 sm:w-36 shrink-0">
+            {/* SATIR 2: Toplam Tutar (Miktar) */}
+            <div>
+              <label className="block text-[11px] font-semibold text-emerald-400 mb-1">
+                {paymentType === 'firsat'
+                  ? 'Kaçan Fırsat Tutarı (TL)'
+                  : (paymentType === 'taksitli' && !isAmountTotal ? 'Her Bir Taksit Tutarı (TL)' : 'Tutar (TL)')} <span className="text-rose-400">*</span>
+              </label>
+              <div className="relative">
                 <input
                   ref={amountInputRef}
                   type="text"
                   inputMode="decimal"
                   required
-                  placeholder="0.00"
+                  placeholder="0.00 veya =100+200"
                   value={amount}
+                  onFocus={() => setFocusedAmountTarget({ type: 'main' })}
+                  onBlur={() => {
+                    resolveAmountFormula();
+                    setFocusedAmountTarget(prev => (prev?.type === 'main' ? null : prev));
+                  }}
                   onChange={e => handleAmountChange(e.target.value)}
-                  onBlur={resolveAmountFormula}
                   onKeyDown={e => {
                     if (e.key === 'Enter' && isFormulaExpression(amount)) {
                       const val = evaluateFormula(amount);
@@ -1436,68 +1430,13 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
                       }
                     }
                   }}
-                  className="w-full px-2.5 py-2 pr-8 bg-slate-800/90 border border-emerald-500/40 focus:border-emerald-400 rounded-xl text-white font-bold text-right text-sm placeholder-slate-500 outline-none transition-all"
+                  className="w-full px-3 py-2 pr-10 bg-slate-800/90 border border-emerald-500/40 focus:border-emerald-400 rounded-xl text-white font-bold text-sm placeholder-slate-500 outline-none transition-all"
                 />
-                <span className="absolute right-2.5 top-2.5 text-[11px] text-emerald-400 font-bold pointer-events-none">TL</span>
+                <span className="absolute right-3 top-2.5 text-xs text-emerald-400 font-bold pointer-events-none">TL</span>
               </div>
             </div>
 
-            {/* Mobil Hızlı İşlem / Formül Tuşları */}
-            <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
-              {(['+', '-', '*', '/', '(', ')'] as const).map(op => (
-                <button
-                  key={op}
-                  type="button"
-                  onMouseDown={e => e.preventDefault()}
-                  onClick={() => insertOperator(amountInputRef, amount, handleAmountChange, op)}
-                  className="flex-1 min-w-[30px] py-1 rounded-lg bg-slate-800 hover:bg-slate-700 active:scale-95 border border-slate-700/80 text-emerald-300 font-bold text-xs text-center transition-all select-none shadow-sm"
-                  title={`"${op}" ekle`}
-                >
-                  {op === '*' ? '×' : op === '/' ? '÷' : op}
-                </button>
-              ))}
-              <button
-                type="button"
-                onMouseDown={e => e.preventDefault()}
-                onClick={() => {
-                  if (isFormulaExpression(amount)) {
-                    resolveAmountFormula();
-                  } else {
-                    insertOperator(amountInputRef, amount, handleAmountChange, '=');
-                  }
-                }}
-                className={`flex-1 min-w-[36px] py-1 px-2 rounded-lg font-extrabold text-xs text-center transition-all select-none shadow-sm active:scale-95 border ${
-                  isAmountFormula && !isNaN(evaluatedAmount) && evaluatedAmount > 0
-                    ? 'bg-emerald-500 text-slate-950 border-emerald-400'
-                    : 'bg-slate-800 hover:bg-slate-700 text-teal-300 border-slate-700/80'
-                }`}
-                title={isAmountFormula ? 'Formülü Hesapla' : '"=" ekle'}
-              >
-                =
-              </button>
-            </div>
-
-            {isAmountFormula && (
-              <div className="flex items-center justify-between px-2 py-0.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-[11px]">
-                <span className="text-slate-400">Formül Sonucu:</span>
-                {!isNaN(evaluatedAmount) && evaluatedAmount > 0 ? (
-                  <button
-                    type="button"
-                    onMouseDown={e => e.preventDefault()}
-                    onClick={resolveAmountFormula}
-                    className="font-bold text-emerald-300 hover:text-emerald-200 flex items-center gap-1"
-                    title="Sonucu uygula"
-                  >
-                    <span>= {formatCurrency(evaluatedAmount)}</span>
-                    <span className="text-[9px] px-1 py-0.2 rounded bg-emerald-500/20 text-emerald-300">Uygula</span>
-                  </button>
-                ) : (
-                  <span className="text-amber-400 font-medium">Hesaplanıyor...</span>
-                )}
-              </div>
-            )}
-
-            {/* SATIR 2: Tarih ve Hızlı Gün Butonları Yan Yana */}
+            {/* SATIR 3: Tarih ve Hızlı Gün Butonları Yan Yana */}
             <div className="flex items-center gap-1.5 pt-1 border-t border-slate-700/40">
               <div className="relative flex-1 min-w-[130px]">
                 <input
@@ -1563,7 +1502,7 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
               </div>
             </div>
 
-            {/* SATIR BAZLI AYRIM LİSTESİ (Temiz, ikon kirliliği olmadan, tasarruf rengine göre boyalı) */}
+            {/* SATIR BAZLI AYRIM LİSTESİ (Tasarruf rengine göre boyalı + altta minik özellik etiketleri + en altta pasif ekleme satırı) */}
             {isSplitMode && splits.length > 0 && (
               <div className="pt-2 border-t border-slate-700/60 space-y-1.5">
                 <div className="flex items-center justify-between text-[10px] text-slate-400 px-0.5">
@@ -1571,7 +1510,7 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
                     <Layers className="w-3 h-3 text-teal-400" />
                     <span>Ayrımlar ({splits.length})</span>
                   </span>
-                  <span>Tıkla: Detay • Basılı tut / Sağ tık: Ayır & Sil</span>
+                  <span>Tıkla: Detay • Basılı tut / Sağ tık: Sil</span>
                 </div>
 
                 {/* Uyarılar */}
@@ -1604,13 +1543,18 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
                   return null;
                 })()}
 
-                {/* Temiz Satır Listesi */}
+                {/* Aktif Ayrım Satırları */}
                 <div className="space-y-1.5">
                   {splits.map((sp, idx) => {
                     const isKalanRow = idx === splits.length - 1;
                     const displayTitle = sp.title.trim() || (isKalanRow ? 'Kalan' : '(başlıksız)');
                     const necStyle = SPLIT_ROW_NECESSITY_STYLES[sp.necessity || 'Tanımsız'] || SPLIT_ROW_NECESSITY_STYLES.Tanımsız;
                     const isActionsOpen = activeSplitActionId === sp.id;
+                    const lim = limits.find(l => l.id === sp.limitId);
+                    const hasMiniBadges =
+                      (paymentType !== 'firsat' && sp.necessity && sp.necessity !== 'Tanımsız') ||
+                      Boolean(lim) ||
+                      sp.tags.length > 0;
 
                     return (
                       <div key={sp.id} className="relative select-none">
@@ -1634,48 +1578,75 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
                             }
                             setEditingSplitId(sp.id);
                           }}
-                          className={`px-3 py-2 rounded-xl border transition-all cursor-pointer flex items-center justify-between gap-2 ${necStyle.container}`}
+                          className={`px-3 py-2 rounded-xl border transition-all cursor-pointer space-y-1 ${necStyle.container}`}
                         >
-                          {/* Sol: Başlık (veya Kalan / başlıksız) */}
-                          <div className="min-w-0 flex-1 flex items-center gap-1.5">
+                          {/* Üst Satır: Solda Başlık, Sağda Miktar */}
+                          <div className="flex items-center justify-between gap-2">
                             <span className={`text-xs font-bold truncate ${necStyle.title}`}>
                               {displayTitle}
                             </span>
-                            {sp.tags.length > 0 && (
-                              <span className="text-[10px] text-slate-400 truncate hidden sm:inline">
-                                ({sp.tags.slice(0, 2).map(t => `#${t}`).join(' ')})
-                              </span>
-                            )}
+
+                            <div
+                              className="flex items-center gap-1 shrink-0"
+                              onClick={e => e.stopPropagation()}
+                              onPointerDown={e => e.stopPropagation()}
+                            >
+                              <span className="text-slate-500 text-xs font-bold">:</span>
+                              <input
+                                ref={el => {
+                                  splitInputRefs.current[sp.id] = el;
+                                }}
+                                type="text"
+                                inputMode="decimal"
+                                placeholder="0"
+                                autoFocus={newlyCreatedSplitId === sp.id}
+                                value={sp.amountInput}
+                                onFocus={() => setFocusedAmountTarget({ type: 'split', splitId: sp.id })}
+                                onBlur={() => {
+                                  handleRowAmountBlur(idx);
+                                  setFocusedAmountTarget(prev =>
+                                    prev?.type === 'split' && prev.splitId === sp.id ? null : prev
+                                  );
+                                }}
+                                onChange={e => handleRowAmountChange(idx, e.target.value)}
+                                onKeyDown={e => {
+                                  if (e.key === 'Enter' && isFormulaExpression(sp.amountInput)) {
+                                    e.preventDefault();
+                                    handleRowAmountBlur(idx);
+                                  }
+                                }}
+                                className={`w-24 px-1.5 py-0.5 bg-slate-950/50 border border-slate-700/60 focus:border-teal-400 rounded-lg text-xs font-black text-right outline-none ${necStyle.amount}`}
+                              />
+                              <span className="text-[10px] text-slate-400 font-bold">TL</span>
+                            </div>
                           </div>
 
-                          {/* Sağ: Tutar Girişi (tıklayınca modal açılmasın diye stopPropagation) */}
-                          <div
-                            className="flex items-center gap-1 shrink-0"
-                            onClick={e => e.stopPropagation()}
-                            onPointerDown={e => e.stopPropagation()}
-                          >
-                            <span className="text-slate-500 text-xs font-bold">:</span>
-                            <input
-                              type="text"
-                              inputMode="decimal"
-                              placeholder="0"
-                              autoFocus={newlyCreatedSplitId === sp.id}
-                              value={sp.amountInput}
-                              onChange={e => handleRowAmountChange(idx, e.target.value)}
-                              onBlur={() => handleRowAmountBlur(idx)}
-                              onKeyDown={e => {
-                                if (e.key === 'Enter' && isFormulaExpression(sp.amountInput)) {
-                                  e.preventDefault();
-                                  handleRowAmountBlur(idx);
-                                }
-                              }}
-                              className={`w-20 px-1.5 py-0.5 bg-slate-950/50 border border-slate-700/60 focus:border-teal-400 rounded-lg text-xs font-black text-right outline-none ${necStyle.amount}`}
-                            />
-                            <span className="text-[10px] text-slate-400 font-bold">TL</span>
-                          </div>
+                          {/* Alt Satır: Minik Özellik ve Etiket Rozetleri (ana log kartları gibi) */}
+                          {hasMiniBadges && (
+                            <div className="flex items-center flex-wrap gap-1 pt-0.5 border-t border-slate-800/40 text-[9px]">
+                              {paymentType !== 'firsat' && sp.necessity && sp.necessity !== 'Tanımsız' && (
+                                <span className={`px-1.5 py-0.2 rounded border bg-slate-950/50 font-semibold ${necStyle.title} border-current/30`}>
+                                  {sp.necessity}
+                                </span>
+                              )}
+                              {lim && (
+                                <span className="px-1.5 py-0.2 rounded bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 font-medium">
+                                  {lim.name}
+                                </span>
+                              )}
+                              {sp.tags.map(t => (
+                                <span
+                                  key={`${sp.id}-tag-${t}`}
+                                  className="px-1.5 py-0.2 rounded bg-teal-500/10 text-teal-300 border border-teal-500/25 font-medium"
+                                >
+                                  #{t}
+                                </span>
+                              ))}
+                            </div>
+                          )}
                         </div>
 
-                        {/* Basılı Tutunca / Sağ Tıklayınca Açılan Aksiyon Barı */}
+                        {/* Basılı Tutunca / Sağ Tıklayınca Açılan Aksiyon Barı (İç içe ayırma iptal edildi) */}
                         {isActionsOpen && (
                           <div
                             onClick={e => e.stopPropagation()}
@@ -1691,17 +1662,6 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
                             >
                               <Edit3 className="w-3 h-3" />
                               <span>Düzenle</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setActiveSplitActionId(null);
-                                handleSplitRow(idx);
-                              }}
-                              className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40 hover:bg-amber-500/30 flex items-center gap-1"
-                            >
-                              <Scissors className="w-3 h-3" />
-                              <span>Kes / Ayır</span>
                             </button>
                             {!isKalanRow && (
                               <button
@@ -1728,6 +1688,17 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
                       </div>
                     );
                   })}
+
+                  {/* EN ALTTA HER ZAMAN DURAN PASİF "YENİ AYRIM EKLE" SATIRI */}
+                  <button
+                    type="button"
+                    onClick={handleAddSplitFromPassive}
+                    className="w-full px-3 py-2 rounded-xl border border-dashed border-slate-700/80 bg-slate-900/30 hover:bg-slate-800/50 hover:border-teal-500/50 text-slate-500 hover:text-teal-300 transition-all flex items-center justify-between gap-2 opacity-70 hover:opacity-100 cursor-pointer"
+                    title="Yeni bir ayrım satırı eklemek için tıklayın"
+                  >
+                    <span className="text-xs font-medium">+ Yeni ayrım ekle...</span>
+                    <span className="text-xs font-semibold text-slate-600">: 0 TL</span>
+                  </button>
                 </div>
               </div>
             )}
@@ -2027,6 +1998,90 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
           )}
 
           </div>
+
+          {/* Dinamik Klavye Üstü Operatör & Formül Çubuğu (Sadece herhangi bir tutar kutusu odaktayken görünür) */}
+          {focusedAmountTarget && (() => {
+            const isMain = focusedAmountTarget.type === 'main';
+            const splitIdx = !isMain ? splits.findIndex(s => s.id === focusedAmountTarget.splitId) : -1;
+            const currentVal = isMain ? amount : (splitIdx >= 0 ? splits[splitIdx].amountInput : '');
+            const isFormula = isFormulaExpression(currentVal);
+            const evalVal = evaluateFormula(currentVal);
+
+            const handleOpClick = (op: string) => {
+              if (isMain) {
+                insertOperator(amountInputRef, amount, handleAmountChange, op);
+              } else if (splitIdx >= 0) {
+                const spId = focusedAmountTarget.splitId;
+                const el = splitInputRefs.current[spId];
+                const cur = splits[splitIdx].amountInput;
+                if (el) {
+                  const start = el.selectionStart ?? cur.length;
+                  const end = el.selectionEnd ?? cur.length;
+                  const nextVal = cur.slice(0, start) + op + cur.slice(end);
+                  handleRowAmountChange(splitIdx, nextVal);
+                  setTimeout(() => {
+                    el.focus();
+                    const pos = start + op.length;
+                    el.setSelectionRange(pos, pos);
+                  }, 0);
+                } else {
+                  handleRowAmountChange(splitIdx, cur + op);
+                }
+              }
+            };
+
+            const handleEqualsClick = () => {
+              if (isFormula) {
+                if (isMain) {
+                  resolveAmountFormula();
+                } else if (splitIdx >= 0) {
+                  handleRowAmountBlur(splitIdx);
+                }
+              } else {
+                handleOpClick('=');
+              }
+            };
+
+            return (
+              <div className="shrink-0 px-3 py-2 bg-slate-950/95 border-t border-emerald-500/40 space-y-1.5 z-20 animate-in slide-in-from-bottom-2 duration-150">
+                {isFormula && (
+                  <div className="flex items-center justify-between text-[11px] px-1">
+                    <span className="text-slate-400">Formül Sonucu:</span>
+                    {!isNaN(evalVal) && evalVal >= 0 ? (
+                      <span className="font-bold text-emerald-300">= {formatCurrency(evalVal)}</span>
+                    ) : (
+                      <span className="text-amber-400 font-medium">Hesaplanıyor...</span>
+                    )}
+                  </div>
+                )}
+                <div className="flex items-center gap-1">
+                  {(['+', '-', '*', '/', '(', ')'] as const).map(op => (
+                    <button
+                      key={op}
+                      type="button"
+                      onMouseDown={e => e.preventDefault()}
+                      onClick={() => handleOpClick(op)}
+                      className="flex-1 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 active:scale-95 border border-slate-700 text-emerald-300 font-bold text-sm text-center transition-all select-none shadow-sm"
+                    >
+                      {op === '*' ? '×' : op === '/' ? '÷' : op}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onMouseDown={e => e.preventDefault()}
+                    onClick={handleEqualsClick}
+                    className={`flex-1 py-1.5 px-2 rounded-lg font-extrabold text-sm text-center transition-all select-none shadow-sm active:scale-95 border ${
+                      isFormula && !isNaN(evalVal) && evalVal >= 0
+                        ? 'bg-emerald-500 text-slate-950 border-emerald-400'
+                        : 'bg-slate-800 hover:bg-slate-700 text-teal-300 border-slate-700'
+                    }`}
+                  >
+                    =
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
 
           {/* Submit & Action Buttons (Always Visible at Bottom) */}
           <div className="shrink-0 p-3.5 sm:p-4 bg-slate-900 border-t border-slate-800 flex items-center justify-between z-10">

@@ -7,6 +7,18 @@ export interface RevisionNote {
 
 export const REVISION_HISTORY: RevisionNote[] = [
   {
+    version: '2.13',
+    date: 'Aralık 2026',
+    title: 'Pasif Ayrım Satırı, Dikey Ana Form ve Klavye Üstü Operatör Çubuğu',
+    highlights: [
+      'Ana harcama alanı dikey 3 satıra (Başlık+Not, Tutar, Tarih+Günler) ayrıldı.',
+      'Ayrım listesinin en altına her zaman duran pasif "+ Yeni ayrım ekle" satırı eklendi; tıklandığında aktif satıra dönüşüp altına yeni pasif satır açılır.',
+      'Ayrım satırlarının altına tasarruf seviyesi, limit ve #etiket minik rozetleri eklendi.',
+      'Operatör ve formülasyon tuşları (+, -, ×, ÷, (, ), =) sadece bir tutar kutusuna (ana tutar veya ayrım tutarı) odaklanıldığında klavyenin hemen üstünde belirecek şekilde dinamikleştirildi.',
+      'Ayrılmış satırların kendi içinden tekrar bölünmesi (iç içe ayırma) kaldırıldı.'
+    ],
+  },
+  {
     version: '2.12',
     date: 'Aralık 2026',
     title: 'Kompakt Harcama Formu, Sade Ayrım Satırları ve Etiket Odaklı Yapı',
