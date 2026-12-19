@@ -140,8 +140,10 @@ function projectMissingUnlimitedRecurrences(list: Expense[]): Expense[] {
     if (!latestItem) return;
 
     // Count future items (> todayStr)
+    // Only project when fewer than 12 future occurrences remain (prevents resurrecting a single deleted future item)
     const futureCount = allInSeries.filter(e => e.date > todayStr).length;
     const targetFutureCount = 24;
+    if (futureCount >= 12) return;
     const missingCount = targetFutureCount - futureCount;
 
     if (missingCount > 0) {
@@ -1106,19 +1108,37 @@ export const ExpenseProvider: React.FC<{ children: React.ReactNode }> = ({ child
     const target = expenses.find(e => e.id === id);
     let updatedList = expenses;
 
-    if ((target?.paymentType === 'tekrarlayan' || target?.paymentType === 'teorik') && target?.recurrenceBatchId) {
-      const isRelated = confirm('Bu tekrarlayan bir harcama. Sadece bu kaydı mı silmek istersiniz?\n\n[Tamam] = Gelecekteki tüm tekrarlar da silinsin (Geçmiş kayıtlar silinmez)\n[İptal] = Sadece bu tek kayıt silinsin');
+    const batchId =
+      target?.recurrenceBatchId ||
+      (target?.isUnlimitedRecurrence ? (target?.parentExpenseId || target?.id) : undefined);
+    const isRecurringSeries = Boolean(
+      batchId &&
+      (target?.paymentType === 'tekrarlayan' ||
+        target?.paymentType === 'teorik' ||
+        target?.recurrenceBatchId ||
+        target?.isUnlimitedRecurrence)
+    );
+
+    const belongsToSeries = (e: Expense, bId: string) =>
+      e.recurrenceBatchId === bId || e.parentExpenseId === bId || e.id === bId;
+
+    if (isRecurringSeries && target && batchId) {
+      const isRelated = confirm(
+        'Bu tekrarlayan bir harcama. Sadece bu kaydı mı silmek istersiniz?\n\n' +
+        '[Tamam] = Bu ve gelecekteki tüm tekrarlar silinsin (Geçmiş kayıtlar silinmez)\n' +
+        '[İptal] = Sadece bu tek kayıt silinsin'
+      );
       if (isRelated) {
         updatedList = expenses
           .filter(e => {
-            if (e.recurrenceBatchId === target.recurrenceBatchId && e.date >= target.date) {
+            if (belongsToSeries(e, batchId) && (e.date >= target.date || e.id === id)) {
               return false;
             }
             return true;
           })
           .map(e => {
             // Serinin kalan eski kayıtlarında sınırsız tekrar bayrağını kapat (yeniden türemesin)
-            if (e.recurrenceBatchId === target.recurrenceBatchId) {
+            if (belongsToSeries(e, batchId)) {
               return { ...e, isUnlimitedRecurrence: false };
             }
             return e;
@@ -1145,7 +1165,30 @@ export const ExpenseProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const bulkDeleteExpenses = (ids: string[]) => {
     if (!ids || ids.length === 0) return;
     const idSet = new Set(ids);
-    const updatedList = expenses.filter(e => !idSet.has(e.id));
+
+    // Collect recurrence batch IDs of deleted recurring expenses so they don't regenerate on next load
+    const deletedBatchIds = new Set<string>();
+    expenses.forEach(e => {
+      if (idSet.has(e.id)) {
+        const bId = e.recurrenceBatchId || (e.isUnlimitedRecurrence ? (e.parentExpenseId || e.id) : undefined);
+        if (bId) deletedBatchIds.add(bId);
+      }
+    });
+
+    const updatedList = expenses
+      .filter(e => !idSet.has(e.id))
+      .map(e => {
+        if (
+          e.isUnlimitedRecurrence &&
+          ((e.recurrenceBatchId && deletedBatchIds.has(e.recurrenceBatchId)) ||
+            (e.parentExpenseId && deletedBatchIds.has(e.parentExpenseId)) ||
+            deletedBatchIds.has(e.id))
+        ) {
+          return { ...e, isUnlimitedRecurrence: false };
+        }
+        return e;
+      });
+
     setExpenses(updatedList);
     saveToFirestoreNow(updatedList);
   };

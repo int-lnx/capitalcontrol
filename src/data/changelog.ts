@@ -7,6 +7,15 @@ export interface RevisionNote {
 
 export const REVISION_HISTORY: RevisionNote[] = [
   {
+    version: '2.14',
+    date: 'Aralık 2026',
+    title: 'Tekrarlı Harcama Silme Hatası Düzeltildi',
+    highlights: [
+      'Tekrarlı (özellikle sınırsız tekrarlanan) harcamalar silindikten sonra sayfa yenilendiğinde veya gir-çık yapıldığında geri gelmesine yol açan seri/bayrak eşleştirme hatası giderildi.',
+      'Hem tekli silme hem de toplu silme işlemlerinde kalan serideki sınırsız tekrar bayrağının güvenli şekilde kapatılması sağlandı.'
+    ],
+  },
+  {
     version: '2.13',
     date: 'Aralık 2026',
     title: 'Pasif Ayrım Satırı, Dikey Ana Form ve Klavye Üstü Operatör Çubuğu',
