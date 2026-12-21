@@ -7,6 +7,15 @@ export interface RevisionNote {
 
 export const REVISION_HISTORY: RevisionNote[] = [
   {
+    version: '2.16',
+    date: 'Aralık 2026',
+    title: 'Gelecek Ödemelerde Ay İçi Tasarruf Sınıflandırması ve Tekrar Eden Harcama Uyarısı',
+    highlights: [
+      'Gelecek Ödemeler ekranında her ayın içinde harcamaların Tasarruf / İhtiyaç tipine göre açılır/kapanır menüler halinde gruplanması sağlandı.',
+      'Kayıtlar sekmesine aynı gün ve tutardaki olası tekrar eden (mükerrer) harcamalar için uyarı bandı, kart rozeti ve tek tıkla silme/yoksayma özellikli Hızlı Kontrol penceresi eklendi.'
+    ],
+  },
+  {
     version: '2.15',
     date: 'Aralık 2026',
     title: 'Tarih Başlığından Hızlı Kayıt ve Varsayılan #etiketsiz Etiketi',

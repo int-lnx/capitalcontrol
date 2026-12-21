@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { useExpenses } from '../context/ExpenseContext';
 import { formatCurrency, formatDateFormatted, getTodayString } from '../utils/formatters';
 import {
@@ -6,6 +7,7 @@ import {
   Calendar,
   Clock,
   AlertCircle,
+  AlertTriangle,
   CheckCircle,
   Edit,
   Trash2,
@@ -87,6 +89,25 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ onAddExpenseForDate 
   const [selectedExpenseIds, setSelectedExpenseIds] = useState<Set<string>>(new Set());
   const [isBulkEditModalOpen, setIsBulkEditModalOpen] = useState(false);
 
+  // Duplicate / repeating expense detection & quick-check modal state
+  const [isDuplicateModalOpen, setIsDuplicateModalOpen] = useState(false);
+  const [ignoredDuplicateKeys, setIgnoredDuplicateKeys] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem('masraf_ignored_duplicate_groups');
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const handleIgnoreDuplicateGroup = (groupKey: string) => {
+    setIgnoredDuplicateKeys(prev => {
+      const next = prev.includes(groupKey) ? prev : [...prev, groupKey];
+      localStorage.setItem('masraf_ignored_duplicate_groups', JSON.stringify(next));
+      return next;
+    });
+  };
+
   // Günü gelip onay bekleyen taksitli veya tekrarlı harcamalar
   const todayStr = getTodayString();
   const pendingApprovalExpenses = expenses.filter(
@@ -142,6 +163,43 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ onAddExpenseForDate 
 
     return matchesSearch && matchesMonth;
   });
+
+  // Detect potential duplicate expenses (same date + same amount, excluding same splitBatchId)
+  const duplicateGroups = useMemo(() => {
+    const map = new Map<string, typeof filteredExpenses>();
+    filteredExpenses.forEach(exp => {
+      const key = `${exp.date}__${exp.amount.toFixed(2)}`;
+      if (!map.has(key)) map.set(key, []);
+      map.get(key)!.push(exp);
+    });
+
+    const groups: { key: string; date: string; amount: number; items: typeof filteredExpenses }[] = [];
+    map.forEach((items, key) => {
+      if (items.length < 2) return;
+      // Ignore if all items belong to the exact same splitBatchId
+      const uniqueBatches = new Set(items.map(i => i.splitBatchId).filter(Boolean));
+      if (uniqueBatches.size === 1 && items.every(i => Boolean(i.splitBatchId))) return;
+
+      // Build a signature including item IDs so if a new 3rd duplicate is added later, it alerts again
+      const groupSignature = `${key}__${items.map(i => i.id).sort().join(',')}`;
+      if (ignoredDuplicateKeys.includes(groupSignature)) return;
+
+      groups.push({
+        key: groupSignature,
+        date: items[0].date,
+        amount: items[0].amount,
+        items,
+      });
+    });
+
+    return groups.sort((a, b) => b.date.localeCompare(a.date));
+  }, [filteredExpenses, ignoredDuplicateKeys]);
+
+  const duplicateExpenseIds = useMemo(() => {
+    const set = new Set<string>();
+    duplicateGroups.forEach(g => g.items.forEach(i => set.add(i.id)));
+    return set;
+  }, [duplicateGroups]);
 
   // Dynamic calculations:
   // 1. Total of currently displayed (filtered) expenses (Fırsat kayıtları nakit çıkışı değildir)
@@ -306,6 +364,14 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ onAddExpenseForDate 
                 <h4 className="font-semibold text-slate-100 text-xs sm:text-sm truncate">
                   {expense.title || 'Başlıksız Harcama'}
                 </h4>
+                {duplicateExpenseIds.has(expense.id) && (
+                  <span
+                    className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-rose-500/20 text-rose-300 border border-rose-500/40 shrink-0"
+                    title="Aynı gün ve tutarda birden fazla kayıt bulundu"
+                  >
+                    ⚠️ Tekrar
+                  </span>
+                )}
                 {expense.splitBatchId && (
                   <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">
                     {expense.splitTitle || (expense.splitOriginalTotal ? `Ayrım (${formatCurrency(expense.splitOriginalTotal)})` : 'Ayrım')}
@@ -482,6 +548,25 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ onAddExpenseForDate 
           </span>
         </div>
       </div>
+
+      {/* Olası Tekrar Eden (Mükerrer) Harcama Uyarı Bandı */}
+      {duplicateGroups.length > 0 && (
+        <div className="p-2.5 sm:p-3 rounded-xl bg-rose-500/10 border border-rose-500/40 flex items-center justify-between gap-2 animate-in fade-in duration-200">
+          <div className="flex items-center space-x-2 min-w-0">
+            <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+            <span className="text-xs text-rose-200 font-medium truncate">
+              <b className="text-rose-300">{duplicateGroups.length} grupta</b> olası tekrar eden harcama tespit edildi
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setIsDuplicateModalOpen(true)}
+            className="px-2.5 py-1 rounded-lg bg-rose-500 hover:bg-rose-400 text-slate-950 font-bold text-[11px] shrink-0 transition-all active:scale-95 shadow-sm"
+          >
+            Hızlı Kontrol Et
+          </button>
+        </div>
+      )}
 
       {/* Onay Bekleyen Günü Gelmiş Harcamalar Paneli (Önce onay sorulan taksitli / tekrarlı harcamalar) */}
       {pendingApprovalExpenses.length > 0 && (
@@ -753,6 +838,143 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ onAddExpenseForDate 
           clearSelection();
         }}
       />
+
+      {/* TEKRAR EDEN HARCAMA HIZLI KONTROL MODALI */}
+      {isDuplicateModalOpen && createPortal(
+        <div
+          className="fixed inset-0 z-[110] flex items-center justify-center p-3 sm:p-4 bg-slate-950/85 backdrop-blur-md animate-in fade-in duration-150"
+          onClick={() => setIsDuplicateModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-xl bg-slate-900 border border-rose-500/40 rounded-3xl shadow-2xl flex flex-col max-h-[85vh] overflow-hidden animate-in zoom-in-95 duration-150"
+            onClick={e => e.stopPropagation()}
+          >
+            {/* Header */}
+            <div className="p-4 border-b border-slate-800 flex items-center justify-between shrink-0 bg-slate-900/95">
+              <div className="flex items-center space-x-2.5">
+                <div className="w-9 h-9 rounded-xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-400 shrink-0">
+                  <AlertTriangle className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm sm:text-base font-bold text-white">
+                    Olası Tekrar Eden Harcamalar ({duplicateGroups.length})
+                  </h3>
+                  <p className="text-[11px] text-slate-400">
+                    Aynı gün ve tutarda girilmiş kayıtları tek tıkla silin veya onaylayın
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsDuplicateModalOpen(false)}
+                className="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Body */}
+            <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3">
+              {duplicateGroups.length === 0 ? (
+                <div className="py-10 text-center space-y-2">
+                  <CheckCircle className="w-10 h-10 text-emerald-400 mx-auto" />
+                  <p className="text-sm font-bold text-white">Harika! Tekrar eden kayıt kalmadı.</p>
+                </div>
+              ) : (
+                duplicateGroups.map(group => (
+                  <div
+                    key={group.key}
+                    className="p-3 rounded-2xl bg-slate-800/50 border border-rose-500/30 space-y-2"
+                  >
+                    <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-700/60">
+                      <div className="flex items-center gap-2 text-xs">
+                        <span className="font-bold text-white">{formatDateFormatted(group.date)}</span>
+                        <span className="text-rose-400 font-black">{formatCurrency(group.amount)}</span>
+                        <span className="text-[10px] px-1.5 py-0.2 rounded bg-rose-500/20 text-rose-300 font-bold">
+                          {group.items.length} Kayıt
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleIgnoreDuplicateGroup(group.key)}
+                        className="px-2.5 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 text-[11px] font-bold flex items-center gap-1 transition-colors shrink-0"
+                        title="Bu kayıtlar gerçekten farklı harcamalarsa uyarıyı kapat"
+                      >
+                        <CheckCircle className="w-3 h-3" />
+                        <span>Sorun Yok</span>
+                      </button>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      {group.items.map(item => {
+                        const acc = accounts.find(a => a.id === item.accountId);
+                        return (
+                          <div
+                            key={item.id}
+                            className="p-2 rounded-xl bg-slate-900/80 border border-slate-700/60 flex items-center justify-between gap-2 text-xs"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="font-semibold text-slate-100 truncate">
+                                {item.title || 'Başlıksız Harcama'}
+                              </div>
+                              <div className="flex items-center flex-wrap gap-1.5 text-[10px] text-slate-400 mt-0.5">
+                                {acc && <span className="text-blue-300">{acc.name}</span>}
+                                {item.tags && item.tags.length > 0 && (
+                                  <span className="text-teal-400">
+                                    {item.tags.map(t => `#${t}`).join(' ')}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setIsDuplicateModalOpen(false);
+                                  setEditingExpense(item);
+                                }}
+                                className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700"
+                                title="Kaydı Düzenle"
+                              >
+                                <Edit className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (confirm(`"${item.title || 'Harcama'}" (${formatCurrency(item.amount)}) kaydını silmek istiyor musunuz?`)) {
+                                    deleteExpense(item.id);
+                                  }
+                                }}
+                                className="px-2.5 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/40 font-bold text-[11px] flex items-center gap-1"
+                                title="Fazla kaydı sil"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                                <span>Sil</span>
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {/* Footer */}
+            <div className="p-3.5 border-t border-slate-800 bg-slate-900/95 flex justify-end shrink-0">
+              <button
+                type="button"
+                onClick={() => setIsDuplicateModalOpen(false)}
+                className="px-4 py-1.5 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition-colors"
+              >
+                Kapat
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
 
     </div>
   );
