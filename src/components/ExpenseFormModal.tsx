@@ -11,6 +11,7 @@ import { SplitItemModal, type SplitItemData } from './SplitItemModal';
 interface ExpenseFormModalProps {
   isOpen: boolean;
   onClose: () => void;
+  initialDate?: string;
 }
 
 export type SplitItem = SplitItemData;
@@ -57,7 +58,7 @@ const SPLIT_ROW_NECESSITY_STYLES: Record<NecessityLevel, { container: string; ti
   },
 };
 
-export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onClose }) => {
+export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onClose, initialDate }) => {
   const {
     expenses,
     accounts,
@@ -252,7 +253,7 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
       setNewlyCreatedSplitId(null);
     } else {
       setAmount('');
-      setDate(getTodayString());
+      setDate(initialDate || getTodayString());
       setTitle('');
       setDescription('');
       setCategoryId('');
@@ -278,13 +279,15 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
       setEditingSplitId(null);
       setNewlyCreatedSplitId(null);
     }
-  }, [editingExpense, isOpen, expenses]);
+  }, [editingExpense, isOpen, expenses, initialDate]);
 
   const handleAddTag = (tagToAdd: string) => {
     const formatted = tagToAdd.trim().toLowerCase().replace(/^#/, '');
     if (formatted && !tags.includes(formatted)) {
+      // Gerçek bir etiket eklendiğinde varsayılan 'etiketsiz' etiketini otomatik kaldır
+      const baseTags = formatted !== 'etiketsiz' ? tags.filter(t => t !== 'etiketsiz') : tags;
       // Bağlı etiket: Eğer girilen etiket bir üst etikete bağlıysa, üst etiketi de otomatik dahil et
-      const nextTags = withParentTags([...tags, formatted], tagParents);
+      const nextTags = withParentTags([...baseTags, formatted], tagParents);
       setTags(nextTags);
     }
     setTagInput('');
@@ -694,6 +697,12 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
     onClose();
   };
 
+  const ensureDefaultTags = (tagList: string[]): string[] => {
+    const cleaned = tagList.map(t => t.trim().toLowerCase()).filter(Boolean);
+    const nonDefault = cleaned.filter(t => t !== 'etiketsiz');
+    return nonDefault.length > 0 ? nonDefault : ['etiketsiz'];
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
 
@@ -754,7 +763,7 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
           description: description.trim() || undefined,
           categoryId: sp.categoryId || undefined,
           subcategoryId: sp.subcategoryId || undefined,
-          tags: sp.tags,
+          tags: ensureDefaultTags(sp.tags),
           paymentType,
           installmentCount: isInstallment ? installmentCount : undefined,
           askApproval: isInstallment ? askApproval : undefined,
@@ -792,7 +801,7 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
             description: description.trim() || undefined,
             categoryId: categoryId || undefined,
             subcategoryId: subcategoryId || undefined,
-            tags,
+            tags: ensureDefaultTags(tags),
             necessity,
             accountId: accountId || undefined,
             limitId: limitId || undefined,
@@ -814,7 +823,7 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
           description: description.trim() || undefined,
           categoryId: categoryId || undefined,
           subcategoryId: subcategoryId || undefined,
-          tags,
+          tags: ensureDefaultTags(tags),
           necessity,
           accountId: accountId || undefined,
           limitId: limitId || undefined,
@@ -837,7 +846,7 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
         description: description.trim() || undefined,
         categoryId: categoryId || undefined,
         subcategoryId: subcategoryId || undefined,
-        tags,
+        tags: ensureDefaultTags(tags),
         paymentType,
         isTheoretical: paymentType === 'teorik',
         isOpportunity: paymentType === 'firsat',

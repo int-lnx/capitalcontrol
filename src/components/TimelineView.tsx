@@ -67,7 +67,11 @@ const NECESSITY_BORDER_STYLES: Record<string, { border: string; bg: string; text
   },
 };
 
-export const TimelineView: React.FC = () => {
+interface TimelineViewProps {
+  onAddExpenseForDate?: (dateStr: string) => void;
+}
+
+export const TimelineView: React.FC<TimelineViewProps> = ({ onAddExpenseForDate }) => {
   const {
     expenses,
     accounts,
@@ -613,12 +617,15 @@ export const TimelineView: React.FC = () => {
             return (
               <div key={dateKey} className="space-y-1">
                 
-                {/* Day Header Banner */}
-                <div
-                  className={`flex items-center justify-between px-3 py-1.5 rounded-lg border text-xs shadow-sm ${
+                {/* Day Header Banner (Tıklanınca o tarihe yeni harcama ekleme penceresi açılır) */}
+                <button
+                  type="button"
+                  onClick={() => onAddExpenseForDate?.(dateKey)}
+                  title={`${formatDateFormatted(dateKey)} tarihine yeni harcama eklemek için tıklayın`}
+                  className={`w-full flex items-center justify-between px-3 py-1.5 rounded-lg border text-xs shadow-sm transition-all cursor-pointer active:scale-[0.99] text-left group ${
                     isToday
-                      ? 'bg-teal-950/40 border-teal-500/70 text-teal-300'
-                      : 'bg-slate-800/80 border-slate-700/60 text-slate-100'
+                      ? 'bg-teal-950/40 hover:bg-teal-950/60 border-teal-500/70 hover:border-teal-400 text-teal-300'
+                      : 'bg-slate-800/80 hover:bg-slate-800 border-slate-700/60 hover:border-teal-500/50 text-slate-100'
                   }`}
                 >
                   <div className="flex items-center space-x-1.5">
@@ -633,11 +640,14 @@ export const TimelineView: React.FC = () => {
                     <span className="text-[10px] px-1.5 py-0.2 rounded bg-slate-700 text-slate-300 font-medium">
                       {dayExpenses.length}
                     </span>
+                    <span className="text-[10px] text-teal-400/80 group-hover:text-teal-300 font-semibold transition-colors">
+                      + Ekle
+                    </span>
                   </div>
                   <div className="font-extrabold text-emerald-400">
                     {formatCurrency(dayTotal)}
                   </div>
-                </div>
+                </button>
 
                 {/* Day Expense Items */}
                 <div className="space-y-1">

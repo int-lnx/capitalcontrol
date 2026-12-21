@@ -97,7 +97,8 @@ export const SplitItemModal: React.FC<SplitItemModalProps> = ({
   const handleAddTag = (tagToAdd: string) => {
     const formatted = tagToAdd.trim().toLowerCase().replace(/^#/, '');
     if (formatted && !tags.includes(formatted)) {
-      const nextTags = withParentTags([...tags, formatted], tagParents);
+      const baseTags = formatted !== 'etiketsiz' ? tags.filter(t => t !== 'etiketsiz') : tags;
+      const nextTags = withParentTags([...baseTags, formatted], tagParents);
       setTags(nextTags);
     }
     setTagInput('');

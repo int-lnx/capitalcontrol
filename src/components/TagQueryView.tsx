@@ -219,8 +219,9 @@ export const TagQueryView: React.FC<TagQueryViewProps> = ({
   // Filter matching expenses
   const filteredExpenses = baseExpenses.filter(exp => {
     let hasTag = true;
-    if (selectedTag === '__untagged__') {
-      hasTag = !exp.tags || exp.tags.length === 0;
+    if (selectedTag === '__untagged__' || normalizeTag(selectedTag) === 'etiketsiz') {
+      const expTags = (exp.tags || []).map(t => normalizeTag(t)).filter(Boolean);
+      hasTag = expTags.length === 0 || expTags.includes('etiketsiz');
     } else if (selectedTag) {
       const cleanSel = normalizeTag(selectedTag);
       const childs = getChildTags(cleanSel, tagParents);
@@ -236,21 +237,17 @@ export const TagQueryView: React.FC<TagQueryViewProps> = ({
 
   const totalFilteredSpent = filteredExpenses.reduce((sum, e) => sum + e.amount, 0);
 
-  // Direct tag totals
+  // Direct tag totals (etiketsiz harcamalar default olarak 'etiketsiz' etiketi altına gider)
   const tagDirectTotals: { [tag: string]: { total: number; count: number } } = {};
-  let untaggedDirectTotal = 0;
 
   baseExpenses.forEach(exp => {
     const validTags = (exp.tags || []).map(t => t.toLowerCase().trim()).filter(Boolean);
-    if (validTags.length === 0) {
-      untaggedDirectTotal += exp.amount;
-    } else {
-      validTags.forEach(t => {
-        if (!tagDirectTotals[t]) tagDirectTotals[t] = { total: 0, count: 0 };
-        tagDirectTotals[t].total += exp.amount;
-        tagDirectTotals[t].count += 1;
-      });
-    }
+    const effectiveTags = validTags.length > 0 ? validTags : ['etiketsiz'];
+    effectiveTags.forEach(t => {
+      if (!tagDirectTotals[t]) tagDirectTotals[t] = { total: 0, count: 0 };
+      tagDirectTotals[t].total += exp.amount;
+      tagDirectTotals[t].count += 1;
+    });
   });
 
   const sortedTagEntries = Object.entries(tagDirectTotals)
@@ -261,15 +258,8 @@ export const TagQueryView: React.FC<TagQueryViewProps> = ({
     .map(([t, item]) => ({
       label: `#${t}`,
       value: Math.round(item.total * 100) / 100,
+      ...(t === 'etiketsiz' ? { color: '#64748b' } : {}),
     }));
-
-  if (untaggedDirectTotal > 0) {
-    rawChartData.push({
-      label: 'Etiketsiz',
-      value: Math.round(untaggedDirectTotal * 100) / 100,
-      color: '#64748b',
-    });
-  }
 
   rawChartData.sort((a, b) => b.value - a.value);
 

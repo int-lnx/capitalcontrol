@@ -23,6 +23,7 @@ export function AppContent() {
   const [activeMainTab, setActiveMainTab] = useState<MainTabType>('records');
   const [activeSubTab, setActiveSubTab] = useState<TabType>('timeline');
   const [isAddModalOpen, setIsAddModalOpen] = useState<boolean>(false);
+  const [prefilledDate, setPrefilledDate] = useState<string | null>(null);
   const currentMonthKey = new Date().toISOString().substring(0, 7);
   const [statusPeriodFilter, setStatusPeriodFilter] = useState<string>(currentMonthKey);
   const [showTheoreticalInStatus, setShowTheoreticalInStatus] = useState<boolean>(() => {
@@ -60,7 +61,14 @@ export function AppContent() {
     switch (activeSubTab) {
       // Records tabs
       case 'timeline':
-        return <TimelineView />;
+        return (
+          <TimelineView
+            onAddExpenseForDate={(dateStr) => {
+              setPrefilledDate(dateStr);
+              setIsAddModalOpen(true);
+            }}
+          />
+        );
       case 'calendar':
         return <CalendarView />;
       case 'monthly':
@@ -113,7 +121,10 @@ export function AppContent() {
         activeMainTab={activeMainTab}
         activeSubTab={activeSubTab}
         setActiveSubTab={setActiveSubTab}
-        onOpenAddModal={() => setIsAddModalOpen(true)}
+        onOpenAddModal={() => {
+          setPrefilledDate(null);
+          setIsAddModalOpen(true);
+        }}
       />
 
       {/* Main Container - Scrollable Middle Area (pt-26 sm:pt-28 accounts for fixed header, pb-20 accounts for fixed bottom nav) */}
@@ -137,8 +148,10 @@ export function AppContent() {
       {/* Expense Add/Edit Dialog Modal */}
       <ExpenseFormModal
         isOpen={isModalOpen}
+        initialDate={prefilledDate || undefined}
         onClose={() => {
           setIsAddModalOpen(false);
+          setPrefilledDate(null);
           setEditingExpense(null);
         }}
       />

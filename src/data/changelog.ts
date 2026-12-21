@@ -7,6 +7,15 @@ export interface RevisionNote {
 
 export const REVISION_HISTORY: RevisionNote[] = [
   {
+    version: '2.15',
+    date: 'Aralık 2026',
+    title: 'Tarih Başlığından Hızlı Kayıt ve Varsayılan #etiketsiz Etiketi',
+    highlights: [
+      'Kayıtlar sekmesinde gün başlığındaki tarihe tıklandığında o tarih seçili olarak Yeni Harcama penceresinin açılması sağlandı.',
+      'Etiket girilmeden kaydedilen tüm harcamaların (ve geçmiş etiketsiz kayıtların) otomatik olarak #etiketsiz etiketi altında toplanması sağlandı; yeni bir etiket eklendiğinde #etiketsiz otomatik kalkar.'
+    ],
+  },
+  {
     version: '2.14',
     date: 'Aralık 2026',
     title: 'Tekrarlı Harcama Silme Hatası Düzeltildi',
