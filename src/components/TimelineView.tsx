@@ -405,6 +405,14 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ onAddExpenseForDate 
               <span className={`text-xs sm:text-sm font-extrabold ${expense.paymentType === 'firsat' || expense.isOpportunity ? 'text-amber-400' : 'text-slate-100'}`}>
                 {formatCurrency(expense.amount)}
               </span>
+              {expense.idealAmount !== undefined && expense.idealAmount < expense.amount && expense.paymentType !== 'firsat' && !expense.isOpportunity && (
+                <span
+                  className="text-[9px] font-bold text-amber-300 bg-amber-500/15 border border-amber-500/30 px-1.5 py-0.2 rounded mt-0.5"
+                  title={`Aslında ${formatCurrency(expense.idealAmount)} olabilirdi`}
+                >
+                  🎯 {formatCurrency(expense.amount - expense.idealAmount)} fark
+                </span>
+              )}
 
               {/* Payment Type, Installment Progress, and Total Amount Below Price */}
               <div className="mt-0.5 flex flex-col items-end">

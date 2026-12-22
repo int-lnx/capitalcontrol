@@ -79,6 +79,8 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
 
   // Form states
   const [amount, setAmount] = useState<string>('');
+  const [idealAmountInput, setIdealAmountInput] = useState<string>('');
+  const [isIdealModalOpen, setIsIdealModalOpen] = useState<boolean>(false);
   const [date, setDate] = useState<string>(getTodayString());
   const [title, setTitle] = useState<string>('');
   const [description, setDescription] = useState<string>('');
@@ -171,6 +173,7 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
               name: item.title || (isLast ? 'Kalan' : `${idx + 1}. Ayrım`),
               amount: amt,
               amountInput: String(amt),
+              idealAmount: item.idealAmount,
               categoryId: item.categoryId || '',
               subcategoryId: item.subcategoryId || '',
               necessity: item.necessity || 'Tanımsız',
@@ -211,6 +214,7 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
 
       // Standard single expense editing
       setAmount(String(editingExpense.amount));
+      setIdealAmountInput(editingExpense.idealAmount !== undefined ? String(editingExpense.idealAmount) : '');
       setDate(editingExpense.date);
       setTitle(editingExpense.title || '');
       setDescription(editingExpense.description || '');
@@ -253,6 +257,8 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
       setNewlyCreatedSplitId(null);
     } else {
       setAmount('');
+      setIdealAmountInput('');
+      setIsIdealModalOpen(false);
       setDate(initialDate || getTodayString());
       setTitle('');
       setDescription('');
@@ -694,6 +700,7 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
     setNewlyCreatedSplitId(null);
     setActiveSplitActionId(null);
     setIsNoteModalOpen(false);
+    setIsIdealModalOpen(false);
     onClose();
   };
 
@@ -757,6 +764,7 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
 
         return {
           amount: isInstallment ? splitInstallmentAmt : sp.amount,
+          idealAmount: paymentType === 'firsat' ? undefined : sp.idealAmount,
           totalAmount: isInstallment ? sp.amount : undefined,
           date,
           title: sp.title || (title ? `${title} (${idx + 1}. Ayrım)` : `${idx + 1}. Ayrım (${rawNumber} TL)`),
@@ -787,6 +795,12 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
     }
 
     // 2. STANDARD SINGLE EXPENSE
+    const parsedIdeal = idealAmountInput.trim() ? evaluateFormula(idealAmountInput) : NaN;
+    const validIdealAmount =
+      paymentType !== 'firsat' && !isNaN(parsedIdeal) && parsedIdeal >= 0 && parsedIdeal < rawNumber
+        ? parsedIdeal
+        : undefined;
+
     if (isEditing && editingExpense) {
       // Tekrarlayan veya teorik seri düzenleniyorsa:
       if ((editingExpense.paymentType === 'tekrarlayan' || editingExpense.paymentType === 'teorik' || editingExpense.recurrenceBatchId) && editingExpense.recurrenceBatchId) {
@@ -796,6 +810,7 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
           editingExpense.id,
           {
             amount: rawNumber,
+            idealAmount: validIdealAmount,
             date,
             title: title.trim() || undefined,
             description: description.trim() || undefined,
@@ -818,6 +833,7 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
         // Update existing expense (bireysel harcama güncellemesi: geçmiş ve diğer kayıtları bozmaz)
         updateExpense(editingExpense.id, {
           amount: rawNumber,
+          idealAmount: validIdealAmount,
           date,
           title: title.trim() || undefined,
           description: description.trim() || undefined,
@@ -840,6 +856,7 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
 
       addExpense({
         amount: paymentType === 'taksitli' ? calculatedInstallment : rawNumber,
+        idealAmount: validIdealAmount,
         totalAmount: paymentType === 'taksitli' ? calculatedTotal : undefined,
         date,
         title: title.trim() || undefined,
@@ -1409,13 +1426,38 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
               </div>
             </div>
 
-            {/* SATIR 2: Toplam Tutar (Miktar) */}
+            {/* SATIR 2: Toplam Tutar (Miktar) + Olabilirdi Butonu */}
             <div>
-              <label className="block text-[11px] font-semibold text-emerald-400 mb-1">
-                {paymentType === 'firsat'
-                  ? 'Kaçan Fırsat Tutarı (TL)'
-                  : (paymentType === 'taksitli' && !isAmountTotal ? 'Her Bir Taksit Tutarı (TL)' : 'Tutar (TL)')} <span className="text-rose-400">*</span>
-              </label>
+              <div className="flex items-center justify-between mb-1">
+                <label className="block text-[11px] font-semibold text-emerald-400">
+                  {paymentType === 'firsat'
+                    ? 'Kaçan Fırsat Tutarı (TL)'
+                    : (paymentType === 'taksitli' && !isAmountTotal ? 'Her Bir Taksit Tutarı (TL)' : 'Tutar (TL)')} <span className="text-rose-400">*</span>
+                </label>
+                {!isSplitMode && paymentType !== 'firsat' && (() => {
+                  const pIdeal = idealAmountInput.trim() ? evaluateFormula(idealAmountInput) : NaN;
+                  const hasValidIdeal = !isNaN(pIdeal) && pIdeal >= 0 && rawNumber > pIdeal;
+                  return (
+                    <button
+                      type="button"
+                      onClick={() => setIsIdealModalOpen(true)}
+                      className={`px-2 py-0.5 rounded-lg text-[10px] font-bold flex items-center gap-1 border transition-all ${
+                        hasValidIdeal
+                          ? 'bg-amber-500/20 text-amber-300 border-amber-500/50 hover:bg-amber-500/30'
+                          : 'bg-slate-800 text-slate-400 border-slate-700 hover:text-amber-300 hover:border-amber-500/40'
+                      }`}
+                      title="Bu harcama aslında daha ucuza olabilirdiyse ideal tutarı girin"
+                    >
+                      <Target className="w-3 h-3" />
+                      <span>
+                        {hasValidIdeal
+                          ? `Olabilirdi: ${formatCurrency(pIdeal)} (${formatCurrency(rawNumber - pIdeal)} fark)`
+                          : 'Olabilirdi'}
+                      </span>
+                    </button>
+                  );
+                })()}
+              </div>
               <div className="relative">
                 <input
                   ref={amountInputRef}
@@ -2158,6 +2200,95 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({ isOpen, onCl
           />
         );
       })()}
+
+      {/* Olabilirdi (İdeal Tutar) Pop-up Penceresi */}
+      {isIdealModalOpen && createPortal(
+        <div
+          className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md animate-in fade-in duration-150"
+          onClick={() => setIsIdealModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-sm bg-slate-900 border border-amber-500/40 rounded-2xl shadow-2xl overflow-hidden animate-in zoom-in-95 duration-150"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="p-3.5 border-b border-slate-800 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Target className="w-4 h-4 text-amber-400" />
+                <h3 className="text-sm font-bold text-white">Aslında Olabilirdi (İdeal Tutar)</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsIdealModalOpen(false)}
+                className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-4 space-y-3">
+              <p className="text-[11px] text-slate-400 leading-relaxed">
+                Örneğin <b className="text-white">{rawNumber > 0 ? formatCurrency(rawNumber) : '1.000 ₺'}</b> harcadınız ama aslında daha uyguna alınabilirdiyse o tutarı girin. Aradaki fark tasarruf analizine yansır.
+              </p>
+              <div className="relative">
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  autoFocus
+                  placeholder="Örn: 700"
+                  value={idealAmountInput}
+                  onChange={e => setIdealAmountInput(e.target.value)}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      setIsIdealModalOpen(false);
+                    }
+                  }}
+                  className="w-full px-3 py-2 pr-10 bg-slate-800/90 border border-amber-500/40 focus:border-amber-400 rounded-xl text-sm font-bold text-right text-amber-200 placeholder-slate-500 outline-none"
+                />
+                <span className="absolute right-3 top-2.5 text-xs text-amber-400 font-bold pointer-events-none">TL</span>
+              </div>
+              {(() => {
+                const pIdeal = idealAmountInput.trim() ? evaluateFormula(idealAmountInput) : NaN;
+                if (isNaN(pIdeal) || pIdeal < 0) return null;
+                if (rawNumber > 0 && pIdeal >= rawNumber) {
+                  return (
+                    <p className="text-[11px] text-rose-400">
+                      Olabilirdi tutarı harcama tutarından ({formatCurrency(rawNumber)}) küçük olmalıdır.
+                    </p>
+                  );
+                }
+                if (rawNumber > pIdeal) {
+                  return (
+                    <div className="p-2 rounded-xl bg-amber-500/15 border border-amber-500/30 text-xs text-amber-200 flex items-center justify-between">
+                      <span>Tasarruf Farkı:</span>
+                      <b className="text-amber-300">{formatCurrency(rawNumber - pIdeal)}</b>
+                    </div>
+                  );
+                }
+                return null;
+              })()}
+            </div>
+            <div className="p-3 border-t border-slate-800 bg-slate-900/90 flex items-center justify-end gap-2">
+              {idealAmountInput.trim() && (
+                <button
+                  type="button"
+                  onClick={() => setIdealAmountInput('')}
+                  className="px-3 py-1.5 rounded-xl text-xs text-rose-400 hover:bg-rose-500/10"
+                >
+                  Temizle
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setIsIdealModalOpen(false)}
+                className="px-4 py-1.5 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 transition-colors"
+              >
+                Tamam
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
 
       {/* Not / Açıklama Pop-up Penceresi */}
       {isNoteModalOpen && createPortal(

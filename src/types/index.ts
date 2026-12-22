@@ -66,6 +66,7 @@ export interface ExpenseLimit {
 export interface Expense {
   id: string;
   amount: number; // For installment, this is the current installment amount or single payment
+  idealAmount?: number; // "Olabilirdi" tutarı: örn. 1000 TL harcama 700 TL olabilirdi -> 300 TL tasarruf farkı
   totalAmount?: number; // Total purchase amount (all installments combined)
   installmentNumber?: number; // e.g., 1 (out of installmentCount)
   installmentCount?: number; // Total installments, e.g. 3

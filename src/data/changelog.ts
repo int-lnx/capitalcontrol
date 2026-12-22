@@ -7,6 +7,16 @@ export interface RevisionNote {
 
 export const REVISION_HISTORY: RevisionNote[] = [
   {
+    version: '2.17',
+    date: 'Aralık 2026',
+    title: 'Olabilirdi (İdeal Tutar) ve Fark Bazlı Tasarruf Analizi',
+    highlights: [
+      'Harcama ve ayrım girişlerine opsiyonel "🎯 Olabilirdi" (ideal tutar) özelliği eklendi.',
+      'Temel / Fizyolojik / Makul harcamalarda girilen Olabilirdi tutarıyla oluşan fark Kaçan Fırsatlar toplamına eklenir.',
+      'İsraf / Kaçınılabilir harcamalarda Olabilirdi tutarı girildiyse tamamı yerine sadece aradaki fark zarar/tasarruf potansiyeli olarak hesaplanır.'
+    ],
+  },
+  {
     version: '2.16',
     date: 'Aralık 2026',
     title: 'Gelecek Ödemelerde Ay İçi Tasarruf Sınıflandırması ve Tekrar Eden Harcama Uyarısı',

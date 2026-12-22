@@ -93,7 +93,24 @@ export const SavingsView: React.FC<SavingsViewProps> = ({
   const opportunityExpenses = baseExpenses.filter(e => e.paymentType === 'firsat' || e.isOpportunity);
 
   const periodTotalSpent = realExpenses.reduce((s, e) => s + e.amount, 0);
-  const missedOpportunitiesTotal = opportunityExpenses.reduce((s, e) => s + e.amount, 0);
+
+  // "Olabilirdi" (idealAmount) tutarı girilmiş harcamalardaki kaçan tasarruf farklarını hesapla:
+  // - Temel / Fizyolojik / Makul / Tanımsız harcamada idealAmount < amount ise aradaki fark Kaçan Fırsatlar'a eklenir.
+  // - Kaçınılabilir / İsraf harcamada idealAmount < amount ise tamamı yerine sadece (amount - idealAmount) İsraf zararı sayılır.
+  const isWasteLevel = (rawLvl?: string) =>
+    rawLvl === 'İsraf' || rawLvl === 'Kaçınılabilir' || rawLvl === 'Gereksiz';
+
+  const idealDiffOpportunities = realExpenses.filter(
+    e => !isWasteLevel(e.necessity) && e.idealAmount !== undefined && e.idealAmount < e.amount
+  );
+  const idealDiffOpportunitiesTotal = idealDiffOpportunities.reduce(
+    (s, e) => s + (e.amount - (e.idealAmount || 0)),
+    0
+  );
+
+  const missedOpportunitiesTotal =
+    opportunityExpenses.reduce((s, e) => s + e.amount, 0) + idealDiffOpportunitiesTotal;
+  const totalOpportunityCount = opportunityExpenses.length + idealDiffOpportunities.length;
 
   // Compute breakdown for each necessity level based on selected period
   const totalsByLevel = ALL_LEVELS.reduce<Record<NecessityLevel, { total: number; count: number }>>(
@@ -129,14 +146,15 @@ export const SavingsView: React.FC<SavingsViewProps> = ({
   // Filtered expense items
   const filteredExpenses = baseExpenses.filter(exp => {
     const isOpp = Boolean(exp.paymentType === 'firsat' || exp.isOpportunity);
+    const hasIdealDiff = !isOpp && exp.idealAmount !== undefined && exp.idealAmount < exp.amount;
+
     if (selectedLevel === 'SAVINGS') {
-      // İsraf + Kaçınılabilir (veya Gereksiz) + Kaçan Fırsat
-      if (isOpp) return true;
-      const rawLvl = exp.necessity as string;
-      return rawLvl === 'İsraf' || rawLvl === 'Kaçınılabilir' || rawLvl === 'Gereksiz';
+      // İsraf + Kaçınılabilir (veya Gereksiz) + Kaçan Fırsat + Olabilirdi farkı olan tüm harcamalar
+      if (isOpp || hasIdealDiff) return true;
+      return isWasteLevel(exp.necessity);
     }
     if (selectedLevel === 'FIRSAT') {
-      return isOpp;
+      return isOpp || (hasIdealDiff && !isWasteLevel(exp.necessity));
     }
     if (selectedLevel === 'ALL') {
       return true;
@@ -152,8 +170,16 @@ export const SavingsView: React.FC<SavingsViewProps> = ({
     return expLvl === selectedLevel;
   });
 
-  // Calculate potential savings: Kaçınılabilir + İsraf + Kaçan Fırsatlar
-  const wasteAndUnnecessary = (totalsByLevel['Kaçınılabilir']?.total || 0) + (totalsByLevel['İsraf']?.total || 0);
+  // Calculate potential savings:
+  // İsraf / Kaçınılabilir harcamalarda idealAmount girildiyse sadece (amount - idealAmount) zarar yazılır
+  const wasteAndUnnecessary = realExpenses
+    .filter(e => isWasteLevel(e.necessity))
+    .reduce((sum, e) => {
+      if (e.idealAmount !== undefined && e.idealAmount < e.amount) {
+        return sum + (e.amount - e.idealAmount);
+      }
+      return sum + e.amount;
+    }, 0);
   const totalPotentialSavings = wasteAndUnnecessary + missedOpportunitiesTotal;
   const savingsPotentialPercent = periodTotalSpent > 0 ? (wasteAndUnnecessary / periodTotalSpent) * 100 : 0;
 
@@ -248,7 +274,7 @@ export const SavingsView: React.FC<SavingsViewProps> = ({
                 {formatCurrency(missedOpportunitiesTotal)}
               </span>
               <span className="text-[10px] text-slate-400 font-medium">
-                ({opportunityExpenses.length} fırsat)
+                ({totalOpportunityCount} fırsat)
               </span>
             </div>
           </button>
@@ -327,7 +353,7 @@ export const SavingsView: React.FC<SavingsViewProps> = ({
             <span className="w-2 h-2 rounded-full bg-amber-400" />
           </div>
           <div className="text-xs font-bold text-amber-300 truncate">Kaçan Fırsat</div>
-          <div className="text-[10px] text-slate-400 truncate">{opportunityExpenses.length} Fırsat</div>
+          <div className="text-[10px] text-slate-400 truncate">{totalOpportunityCount} Fırsat</div>
           <div className="text-[11px] font-black mt-0.5 text-amber-400">
             {formatCurrency(missedOpportunitiesTotal)}
           </div>
@@ -421,8 +447,14 @@ export const SavingsView: React.FC<SavingsViewProps> = ({
                     <span className={`font-black text-xs sm:text-sm ${isOpp ? 'text-amber-400' : 'text-purple-300'}`}>
                       {formatCurrency(exp.amount)}
                     </span>
-                    {isOpp && (
+                    {isOpp ? (
                       <span className="block text-[9px] text-amber-400/80 font-medium">Kaçan Fırsat</span>
+                    ) : (
+                      exp.idealAmount !== undefined && exp.idealAmount < exp.amount && (
+                        <span className="block text-[9px] text-amber-300 font-bold">
+                          🎯 {formatCurrency(exp.amount - exp.idealAmount)} fark ({formatCurrency(exp.idealAmount)} olabilirdi)
+                        </span>
+                      )
                     )}
                   </div>
                 </div>

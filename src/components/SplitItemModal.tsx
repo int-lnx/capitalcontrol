@@ -20,6 +20,7 @@ export interface SplitItemData {
   name: string;
   amount: number;
   amountInput: string;
+  idealAmount?: number;
   categoryId: string;
   subcategoryId: string;
   necessity: NecessityLevel;
@@ -70,6 +71,7 @@ export const SplitItemModal: React.FC<SplitItemModalProps> = ({
 }) => {
   const [title, setTitle] = useState('');
   const [amountInput, setAmountInput] = useState('');
+  const [idealAmountInput, setIdealAmountInput] = useState('');
   const [necessity, setNecessity] = useState<NecessityLevel>('Tanımsız');
   const [limitId, setLimitId] = useState('');
   const [tags, setTags] = useState<string[]>([]);
@@ -79,6 +81,7 @@ export const SplitItemModal: React.FC<SplitItemModalProps> = ({
     if (isOpen && item) {
       setTitle(item.title || '');
       setAmountInput(item.amountInput || (item.amount > 0 ? String(item.amount) : ''));
+      setIdealAmountInput(item.idealAmount !== undefined ? String(item.idealAmount) : '');
       setNecessity(item.necessity || 'Tanımsız');
       setLimitId(item.limitId || '');
       setTags([...(item.tags || [])]);
@@ -122,10 +125,14 @@ export const SplitItemModal: React.FC<SplitItemModalProps> = ({
       }
     }
 
+    const parsedIdeal = idealAmountInput.trim() ? evaluateFormula(idealAmountInput) : NaN;
+    const validIdeal = !isOpportunity && !isNaN(parsedIdeal) && parsedIdeal >= 0 ? parsedIdeal : undefined;
+
     onSave(
       {
         title: title.trim(),
         name: title.trim() || rowLabel,
+        idealAmount: validIdeal,
         necessity: isOpportunity ? 'Tanımsız' : necessity,
         limitId,
         tags,
@@ -218,6 +225,37 @@ export const SplitItemModal: React.FC<SplitItemModalProps> = ({
               </div>
             </div>
           </div>
+
+          {/* Olabilirdi (İdeal Tutar) - Fırsat HARİCİNDE görünür */}
+          {!isOpportunity && (() => {
+            const parsedIdeal = idealAmountInput.trim() ? evaluateFormula(idealAmountInput) : NaN;
+            const hasDiff = !isNaN(parsedIdeal) && parsedIdeal >= 0 && displayAmount > parsedIdeal;
+            return (
+              <div className="p-2.5 bg-amber-500/10 rounded-xl border border-amber-500/30 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-xs font-semibold text-amber-300">
+                    🎯 Aslında Olabilirdi (İsteğe Bağlı)
+                  </label>
+                  <div className="relative w-28 shrink-0">
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      placeholder="Örn: 700"
+                      value={idealAmountInput}
+                      onChange={e => setIdealAmountInput(e.target.value)}
+                      className="w-full px-2.5 py-1 pr-7 bg-slate-900/90 border border-amber-500/40 focus:border-amber-400 rounded-lg text-xs font-bold text-right text-amber-200 placeholder-slate-500 outline-none"
+                    />
+                    <span className="absolute right-2 top-1 text-[10px] text-amber-400 font-bold pointer-events-none">TL</span>
+                  </div>
+                </div>
+                {hasDiff && (
+                  <p className="text-[10px] text-amber-200/90">
+                    Fark: <b>{formatCurrency(displayAmount - parsedIdeal)}</b> tasarruf edilebilirdi.
+                  </p>
+                )}
+              </div>
+            );
+          })()}
 
           {/* Tasarruf / İhtiyaç Seviyesi (Fırsat türünde sorulmaz) */}
           {!isOpportunity && (
