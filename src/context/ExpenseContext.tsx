@@ -59,6 +59,8 @@ interface ExpenseContextType {
   removeTagParent: (childTag: string, parentTag: string) => void;
   addTagChild: (parentTag: string, childTag: string) => string | null;
   removeTagChild: (parentTag: string, childTag: string) => void;
+  ignoredDuplicateGroups: string[];
+  ignoreDuplicateGroup: (groupKey: string) => void;
 }
 
 const ExpenseContext = createContext<ExpenseContextType | undefined>(undefined);
@@ -70,6 +72,7 @@ const LOCAL_KEYS = {
   CUSTOM_TOTALS: 'masraf_app_custom_totals',
   LIMITS: 'masraf_app_limits',
   TAG_PARENTS: 'masraf_app_tag_parents',
+  IGNORED_DUPLICATES: 'masraf_ignored_duplicate_groups',
 };
 
 // Helper: Ay ekleme işleminde ayın son gününü aşmayacak şekilde sınırla (Örn: 30 Ocak -> 28 Şubat)
@@ -219,6 +222,15 @@ export const ExpenseProvider: React.FC<{ children: React.ReactNode }> = ({ child
     return saved ? JSON.parse(saved) : {};
   });
 
+  const [ignoredDuplicateGroups, setIgnoredDuplicateGroups] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem(LOCAL_KEYS.IGNORED_DUPLICATES);
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+
   // Direct persistence helper to immediately write to Firestore without waiting for debounce
   const saveToFirestoreNow = async (
     newExpenses: Expense[],
@@ -226,7 +238,8 @@ export const ExpenseProvider: React.FC<{ children: React.ReactNode }> = ({ child
     newAccounts = accounts,
     newLimits = limits,
     newCustomTotals = customTotals,
-    newTagParents = tagParents
+    newTagParents = tagParents,
+    newIgnoredDuplicates = ignoredDuplicateGroups
   ) => {
     if (!user) return;
     try {
@@ -239,6 +252,7 @@ export const ExpenseProvider: React.FC<{ children: React.ReactNode }> = ({ child
         customTotals: newCustomTotals,
         limits: newLimits,
         tagParents: newTagParents,
+        ignoredDuplicateGroups: newIgnoredDuplicates,
         userEmail: user.email,
         updatedAt: new Date().toISOString(),
       });
@@ -290,6 +304,10 @@ export const ExpenseProvider: React.FC<{ children: React.ReactNode }> = ({ child
             setTagParents(data.tagParents);
             localStorage.setItem(LOCAL_KEYS.TAG_PARENTS, JSON.stringify(data.tagParents));
           }
+          if (Array.isArray(data.ignoredDuplicateGroups)) {
+            setIgnoredDuplicateGroups(data.ignoredDuplicateGroups);
+            localStorage.setItem(LOCAL_KEYS.IGNORED_DUPLICATES, JSON.stringify(data.ignoredDuplicateGroups));
+          }
         } else {
           // Initialize document for new user
           const payload = sanitizeForFirestore({
@@ -339,6 +357,20 @@ export const ExpenseProvider: React.FC<{ children: React.ReactNode }> = ({ child
   useEffect(() => {
     localStorage.setItem(LOCAL_KEYS.TAG_PARENTS, JSON.stringify(tagParents));
   }, [tagParents]);
+
+  useEffect(() => {
+    localStorage.setItem(LOCAL_KEYS.IGNORED_DUPLICATES, JSON.stringify(ignoredDuplicateGroups));
+  }, [ignoredDuplicateGroups]);
+
+  const ignoreDuplicateGroup = (groupKey: string) => {
+    if (!groupKey) return;
+    const next = ignoredDuplicateGroups.includes(groupKey)
+      ? ignoredDuplicateGroups
+      : [...ignoredDuplicateGroups, groupKey];
+    setIgnoredDuplicateGroups(next);
+    localStorage.setItem(LOCAL_KEYS.IGNORED_DUPLICATES, JSON.stringify(next));
+    saveToFirestoreNow(expenses, categories, accounts, limits, customTotals, tagParents, next);
+  };
 
   // Secondary backup background sync to Firestore
   useEffect(() => {
@@ -1844,6 +1876,8 @@ export const ExpenseProvider: React.FC<{ children: React.ReactNode }> = ({ child
         removeTagParent,
         addTagChild,
         removeTagChild,
+        ignoredDuplicateGroups,
+        ignoreDuplicateGroup,
       }}
     >
       {children}

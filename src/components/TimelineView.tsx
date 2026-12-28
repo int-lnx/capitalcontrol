@@ -82,6 +82,8 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ onAddExpenseForDate 
     approveExpense,
     deleteExpense,
     bulkDeleteExpenses,
+    ignoredDuplicateGroups,
+    ignoreDuplicateGroup,
   } = useExpenses();
   const [searchTerm, setSearchTerm] = useState('');
   
@@ -91,21 +93,9 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ onAddExpenseForDate 
 
   // Duplicate / repeating expense detection & quick-check modal state
   const [isDuplicateModalOpen, setIsDuplicateModalOpen] = useState(false);
-  const [ignoredDuplicateKeys, setIgnoredDuplicateKeys] = useState<string[]>(() => {
-    try {
-      const saved = localStorage.getItem('masraf_ignored_duplicate_groups');
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
-  });
 
   const handleIgnoreDuplicateGroup = (groupKey: string) => {
-    setIgnoredDuplicateKeys(prev => {
-      const next = prev.includes(groupKey) ? prev : [...prev, groupKey];
-      localStorage.setItem('masraf_ignored_duplicate_groups', JSON.stringify(next));
-      return next;
-    });
+    ignoreDuplicateGroup(groupKey);
   };
 
   // Günü gelip onay bekleyen taksitli veya tekrarlı harcamalar
@@ -182,7 +172,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ onAddExpenseForDate 
 
       // Build a signature including item IDs so if a new 3rd duplicate is added later, it alerts again
       const groupSignature = `${key}__${items.map(i => i.id).sort().join(',')}`;
-      if (ignoredDuplicateKeys.includes(groupSignature)) return;
+      if (ignoredDuplicateGroups.includes(groupSignature)) return;
 
       groups.push({
         key: groupSignature,
@@ -193,7 +183,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ onAddExpenseForDate 
     });
 
     return groups.sort((a, b) => b.date.localeCompare(a.date));
-  }, [filteredExpenses, ignoredDuplicateKeys]);
+  }, [filteredExpenses, ignoredDuplicateGroups]);
 
   const duplicateExpenseIds = useMemo(() => {
     const set = new Set<string>();

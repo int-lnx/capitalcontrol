@@ -7,6 +7,14 @@ export interface RevisionNote {
 
 export const REVISION_HISTORY: RevisionNote[] = [
   {
+    version: '2.18',
+    date: 'Aralık 2026',
+    title: 'Tekrar Eden Harcama Onaylarının Buluta (Firestore) Kaydedilmesi',
+    highlights: [
+      'Tekrar eden harcama kontrolünde "Sorun Yok" olarak onaylanan grupların artık sadece tarayıcıda değil Firestore bulut veritabanında da saklanması sağlandı; gir-çık yapıldığında veya farklı cihazda tekrar sorulmaz.'
+    ],
+  },
+  {
     version: '2.17',
     date: 'Aralık 2026',
     title: 'Olabilirdi (İdeal Tutar) ve Fark Bazlı Tasarruf Analizi',
