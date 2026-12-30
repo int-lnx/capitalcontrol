@@ -22,6 +22,7 @@ interface ExpenseContextType {
   updateExpense: (id: string, updatedData: Partial<Expense>) => void;
   updateRecurringSeriesFuture: (id: string, updatedData: Partial<Expense>, remainingFutureCount?: number, customStartRecurrenceNumber?: number) => void;
   approveExpense: (id: string, modifiedData?: Partial<Expense>) => void;
+  snoozeExpense: (id: string) => void;
   updateSplitBatch: (splitBatchId: string, updatedSplits: Omit<Expense, 'id' | 'createdAt'>[]) => void;
   deleteExpense: (id: string) => void;
   bulkDeleteExpenses: (ids: string[]) => void;
@@ -1106,6 +1107,8 @@ export const ExpenseProvider: React.FC<{ children: React.ReactNode }> = ({ child
       ...(modifiedData || {}),
       status: 'approved' as const,
       pendingApproval: false,
+      askApproval: false,
+      snoozedUntil: undefined,
       // Bireysele döndürme: bu harcamanın artık bağımsız bir kayıt olduğunu garantiler
       // Geçmiş veya gelecek bağlantı zincirini bu log özelinde koparır
       parentExpenseId: undefined,
@@ -1133,6 +1136,19 @@ export const ExpenseProvider: React.FC<{ children: React.ReactNode }> = ({ child
       );
     }
 
+    saveToFirestoreNow(updatedList);
+  };
+
+  // Günü gelen onay bekleyen harcamayı ertesi güne ertele
+  const snoozeExpense = (id: string) => {
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    const tomorrowStr = `${tomorrow.getFullYear()}-${String(tomorrow.getMonth() + 1).padStart(2, '0')}-${String(tomorrow.getDate()).padStart(2, '0')}`;
+
+    const updatedList = expenses.map(e =>
+      e.id === id ? { ...e, snoozedUntil: tomorrowStr } : e
+    );
+    setExpenses(updatedList);
     saveToFirestoreNow(updatedList);
   };
 
@@ -1844,6 +1860,7 @@ export const ExpenseProvider: React.FC<{ children: React.ReactNode }> = ({ child
         updateExpense,
         updateRecurringSeriesFuture,
         approveExpense,
+        snoozeExpense,
         updateSplitBatch,
         deleteExpense,
         bulkDeleteExpenses,

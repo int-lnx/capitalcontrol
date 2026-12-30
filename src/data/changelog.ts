@@ -7,6 +7,15 @@ export interface RevisionNote {
 
 export const REVISION_HISTORY: RevisionNote[] = [
   {
+    version: '2.19',
+    date: 'Aralık 2026',
+    title: 'Günü Gelen Onaylarda Erteleme ve 3 Seçenekli Onay Tarihi',
+    highlights: [
+      'Günü gelen harcama onaylarına "Ertele" butonu eklendi; ertelenen kayıtlar o gün tekrar sorulmaz, ertesi gün otomatik yeniden belirir ve ilgili ayın listesinin en sonunda "Ertelenen Onaylar" altında görüntülenir.',
+      'Onayla butonuna basıldığında "Kendi Gününe Yaz", "Bugüne Yaz (Kabul Edilen Gün)" ve "Başka Güne Yaz" seçeneklerini sunan onay tarih seçim penceresi eklendi.'
+    ],
+  },
+  {
     version: '2.18',
     date: 'Aralık 2026',
     title: 'Tekrar Eden Harcama Onaylarının Buluta (Firestore) Kaydedilmesi',

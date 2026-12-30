@@ -80,6 +80,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ onAddExpenseForDate 
     limits,
     setEditingExpense,
     approveExpense,
+    snoozeExpense,
     deleteExpense,
     bulkDeleteExpenses,
     ignoredDuplicateGroups,
@@ -94,15 +95,36 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ onAddExpenseForDate 
   // Duplicate / repeating expense detection & quick-check modal state
   const [isDuplicateModalOpen, setIsDuplicateModalOpen] = useState(false);
 
+  // Approval date-choice modal state
+  const [approvingExpense, setApprovingExpense] = useState<(typeof expenses)[0] | null>(null);
+  const [showCustomApproveDate, setShowCustomApproveDate] = useState(false);
+  const [customApproveDate, setCustomApproveDate] = useState(getTodayString());
+
+  const handleOpenApproveModal = (item: (typeof expenses)[0]) => {
+    setApprovingExpense(item);
+    setShowCustomApproveDate(false);
+    setCustomApproveDate(getTodayString());
+  };
+
   const handleIgnoreDuplicateGroup = (groupKey: string) => {
     ignoreDuplicateGroup(groupKey);
   };
 
   // Günü gelip onay bekleyen taksitli veya tekrarlı harcamalar
   const todayStr = getTodayString();
-  const pendingApprovalExpenses = expenses.filter(
+  const allDuePendingExpenses = expenses.filter(
     exp => exp.askApproval && (exp.pendingApproval || (exp.status === 'pending' && exp.date <= todayStr))
   ).sort((a, b) => a.date.localeCompare(b.date));
+
+  // Bugün sorulacak olanlar (ertelenmemiş veya erteleme günü gelmiş olanlar)
+  const pendingApprovalExpenses = allDuePendingExpenses.filter(
+    exp => !exp.snoozedUntil || exp.snoozedUntil <= todayStr
+  );
+
+  // Ertelenmiş olanlar (o ayın listesinin en altında görünür)
+  const snoozedPendingExpenses = allDuePendingExpenses.filter(
+    exp => Boolean(exp.snoozedUntil && exp.snoozedUntil > todayStr)
+  );
 
   // Ref to track long-press timer and state
   const longPressTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -635,6 +657,17 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ onAddExpenseForDate 
                     </div>
 
                     <div className="flex items-center space-x-1.5">
+                      {/* Ertele Butonu - Ertesi güne erteler, bugün bir daha üstte çıkmaz */}
+                      <button
+                        type="button"
+                        onClick={() => snoozeExpense(item.id)}
+                        className="px-2 py-1 rounded-lg text-xs font-semibold bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 flex items-center space-x-1 transition-all"
+                        title="Ertesi güne ertele (Bugün bir daha sorulmaz, ay sonunda görüntülenebilir)"
+                      >
+                        <Clock className="w-3 h-3" />
+                        <span>Ertele</span>
+                      </button>
+
                       {/* Düzenle Butonu - Bireysel harcama olarak modal açılır, yapılan değişiklik sadece bu kaydı etkiler */}
                       <button
                         type="button"
@@ -646,16 +679,12 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ onAddExpenseForDate 
                         <span className="hidden xs:inline">Değiştir</span>
                       </button>
 
-                      {/* Onayla Butonu - Doğrudan bireysele döner, hesaba yansır */}
+                      {/* Onayla Butonu - Tarih seçim penceresi açar */}
                       <button
                         type="button"
-                        onClick={() => {
-                          if (confirm(`"${item.title || 'Harcama'}" (${formatCurrency(item.amount)}) onaylanıp hesaba yansıtılsın mı?\n\nBu harcama bağımsız bireysel kayda dönüşecektir.`)) {
-                            approveExpense(item.id);
-                          }
-                        }}
+                        onClick={() => handleOpenApproveModal(item)}
                         className="px-2.5 py-1 rounded-lg text-xs font-bold bg-emerald-500 hover:bg-emerald-400 text-slate-950 flex items-center space-x-1 shadow-md shadow-emerald-500/20 transition-all hover:scale-[1.02] active:scale-[0.98]"
-                        title="Harcamayı onayla ve hesaba yansıt"
+                        title="Harcamayı onayla ve tarihini seçerek hesaba yansıt"
                       >
                         <CheckCircle className="w-3.5 h-3.5" />
                         <span>Onayla</span>
@@ -742,6 +771,94 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ onAddExpenseForDate 
           })}
         </div>
       )}
+
+      {/* Ertelenen Onaylar (Seçili ayın listesinin en sonunda görünür) */}
+      {(() => {
+        const visibleSnoozed = snoozedPendingExpenses.filter(exp =>
+          selectedMonthFilter !== 'all' ? exp.date.startsWith(selectedMonthFilter) : true
+        );
+        if (visibleSnoozed.length === 0) return null;
+        return (
+          <div className="p-3 rounded-2xl bg-slate-900/80 border border-amber-500/30 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center space-x-2">
+                <Clock className="w-4 h-4 text-amber-400 shrink-0" />
+                <div>
+                  <h3 className="text-xs font-bold text-amber-300">
+                    Ertelenen Onaylar ({visibleSnoozed.length})
+                  </h3>
+                  <p className="text-[10px] text-slate-400">
+                    Ertesi gün tekrar sorulacak. İsterseniz buradan hemen onaylayabilirsiniz.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              {visibleSnoozed.map(item => {
+                const account = accounts.find(a => a.id === item.accountId);
+                return (
+                  <div
+                    key={`snoozed-${item.id}`}
+                    className="p-2.5 rounded-xl bg-slate-800/60 border border-slate-700/70 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="flex items-center space-x-1.5 flex-wrap">
+                        <span className="font-bold text-xs text-slate-100">
+                          {item.title || 'Başlıksız Harcama'}
+                        </span>
+                        {account && (
+                          <span className="text-[10px] font-medium px-1.5 py-0.2 rounded bg-blue-500/15 text-blue-300 border border-blue-500/30">
+                            {account.name}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[10px] text-slate-400">
+                        Vade: <b className="text-amber-300">{formatDateFormatted(item.date)}</b>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between sm:justify-end gap-2 w-full sm:w-auto shrink-0">
+                      <span className="text-xs font-extrabold text-amber-400">
+                        {formatCurrency(item.amount)}
+                      </span>
+                      <div className="flex items-center space-x-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setEditingExpense(item)}
+                          className="px-2 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
+                        >
+                          Değiştir
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleOpenApproveModal(item)}
+                          className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-emerald-500 hover:bg-emerald-400 text-slate-950 flex items-center space-x-1"
+                        >
+                          <CheckCircle className="w-3 h-3" />
+                          <span>Onayla</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (confirm('Bu ertelenmiş harcamayı silmek istiyor musunuz?')) {
+                              deleteExpense(item.id);
+                            }
+                          }}
+                          className="p-1 rounded-lg text-rose-400 hover:bg-rose-500/10"
+                          title="Sil"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Helpful Hint */}
       <div className="text-center py-1 text-[10px] text-slate-500">
@@ -836,6 +953,127 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ onAddExpenseForDate 
           clearSelection();
         }}
       />
+
+      {/* ONAY TARİH SEÇİM MODALI (Kendi Günü / Bugün / Başka Gün) */}
+      {approvingExpense && createPortal(
+        <div
+          className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md animate-in fade-in duration-150"
+          onClick={() => setApprovingExpense(null)}
+        >
+          <div
+            className="w-full max-w-md bg-slate-900 border border-emerald-500/40 rounded-3xl shadow-2xl overflow-hidden animate-in zoom-in-95 duration-150"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="p-4 border-b border-slate-800 flex items-center justify-between bg-slate-900/95">
+              <div className="flex items-center space-x-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0">
+                  <CheckCircle className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-sm sm:text-base font-bold text-white truncate">
+                    Harcamayı Hangi Güne Yazalım?
+                  </h3>
+                  <p className="text-[11px] text-slate-400 truncate">
+                    {approvingExpense.title || 'Harcama'} • <b className="text-emerald-400">{formatCurrency(approvingExpense.amount)}</b>
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setApprovingExpense(null)}
+                className="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-4 space-y-2.5">
+              {/* 1. Kendi işaretlendiği güne yaz */}
+              <button
+                type="button"
+                onClick={() => {
+                  approveExpense(approvingExpense.id, { date: approvingExpense.date });
+                  setApprovingExpense(null);
+                }}
+                className="w-full p-3 rounded-xl bg-slate-800/80 hover:bg-emerald-500/15 border border-slate-700 hover:border-emerald-500/50 text-left flex items-center justify-between transition-all cursor-pointer"
+              >
+                <div>
+                  <div className="text-xs font-bold text-white">Kendi Gününe Yaz</div>
+                  <div className="text-[11px] text-slate-400">
+                    İşaretlenen vade tarihi: <b className="text-amber-300">{formatDateFormatted(approvingExpense.date)}</b>
+                  </div>
+                </div>
+                <Calendar className="w-4 h-4 text-amber-400 shrink-0" />
+              </button>
+
+              {/* 2. Kabul edilen güne (Bugüne) yaz */}
+              <button
+                type="button"
+                onClick={() => {
+                  approveExpense(approvingExpense.id, { date: todayStr });
+                  setApprovingExpense(null);
+                }}
+                className="w-full p-3 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-left flex items-center justify-between transition-all cursor-pointer"
+              >
+                <div>
+                  <div className="text-xs font-bold text-emerald-300">Bugüne Yaz (Kabul Edilen Gün)</div>
+                  <div className="text-[11px] text-slate-300">
+                    Bugünün tarihi: <b className="text-emerald-300">{formatDateFormatted(todayStr)}</b>
+                  </div>
+                </div>
+                <CheckCircle className="w-4 h-4 text-emerald-400 shrink-0" />
+              </button>
+
+              {/* 3. Başka güne yaz */}
+              <div className="p-3 rounded-xl bg-slate-800/50 border border-slate-700/80 space-y-2.5">
+                <button
+                  type="button"
+                  onClick={() => setShowCustomApproveDate(prev => !prev)}
+                  className="w-full text-left flex items-center justify-between text-xs font-bold text-teal-300"
+                >
+                  <span>Başka Güne Yaz</span>
+                  <span className="text-[10px] text-slate-400">
+                    {showCustomApproveDate ? 'Gizle ▲' : 'Tarih Seç ▼'}
+                  </span>
+                </button>
+
+                {showCustomApproveDate && (
+                  <div className="flex items-center gap-2 pt-1 border-t border-slate-700/60">
+                    <input
+                      type="date"
+                      value={customApproveDate}
+                      onChange={e => setCustomApproveDate(e.target.value)}
+                      className="flex-1 px-2.5 py-1.5 bg-slate-900 border border-teal-500/40 focus:border-teal-400 rounded-xl text-xs text-white outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!customApproveDate) return;
+                        approveExpense(approvingExpense.id, { date: customApproveDate });
+                        setApprovingExpense(null);
+                      }}
+                      className="px-3.5 py-1.5 rounded-xl bg-teal-500 hover:bg-teal-400 text-slate-950 font-bold text-xs shrink-0 transition-colors"
+                    >
+                      Onayla
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="p-3 border-t border-slate-800 bg-slate-900/95 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setApprovingExpense(null)}
+                className="px-4 py-1.5 rounded-xl text-xs font-semibold text-slate-400 hover:text-white hover:bg-slate-800"
+              >
+                İptal
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
 
       {/* TEKRAR EDEN HARCAMA HIZLI KONTROL MODALI */}
       {isDuplicateModalOpen && createPortal(

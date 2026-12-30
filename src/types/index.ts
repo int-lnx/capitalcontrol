@@ -93,6 +93,7 @@ export interface Expense {
   status?: 'pending' | 'approved'; // Onay bekleyen veya onaylanmış harcama
   pendingApproval?: boolean; // Harcama günü geldiğinde kullanıcı onayı gerekiyor mu
   askApproval?: boolean; // Taksit/tekrarlı işlemde günü geldiğinde sorulsun mu ayarı
+  snoozedUntil?: string; // Ertele seçildiğinde tekrar sorulacağı tarih (YYYY-MM-DD, ertesi gün)
   startInstallmentNumber?: number; // Başlangıç taksit numarası (örneğin 3'ten başlasın)
   startRecurrenceNumber?: number; // Başlangıç tekrar numarası (örneğin 5'ten başlasın)
   createdAt: string;
